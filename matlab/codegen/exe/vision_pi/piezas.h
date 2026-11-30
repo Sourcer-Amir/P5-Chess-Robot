@@ -3,14 +3,14 @@
  * course requirements at degree granting institutions only.  Not for
  * government, commercial, or other organizational use.
  *
- * contar_esquinas.h
+ * piezas.h
  *
- * Code generation for function 'contar_esquinas'
+ * Code generation for function 'piezas'
  *
  */
 
-#ifndef CONTAR_ESQUINAS_H
-#define CONTAR_ESQUINAS_H
+#ifndef PIEZAS_H
+#define PIEZAS_H
 
 /* Include files */
 #include "rtwtypes.h"
@@ -28,18 +28,13 @@ extern "C" {
 #endif
 
 /* Function Declarations */
-void b_minus(emxArray_real_T *in1, const emxArray_real_T *in2);
-
-void binary_expand_op_31(emxArray_real_T *in1, const emxArray_real_T *in2,
-                         const emxArray_real_T *in3);
-
-void dp_pila(const emxArray_real_T *P, double tol, emxArray_boolean_T *keep);
-
-void times(emxArray_real_T *in1, const emxArray_real_T *in2);
+double piezas_analizar(const emxArray_uint8_T *plano, double datos[416],
+                       emxArray_real_T *cont_xy, double cont_ini[32],
+                       double cont_n[32]);
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif
-/* End of code generation (contar_esquinas.h) */
+/* End of code generation (piezas.h) */

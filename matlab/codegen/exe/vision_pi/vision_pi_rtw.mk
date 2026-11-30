@@ -2,7 +2,7 @@
 ## Makefile generated for component 'vision_pi'. 
 ## 
 ## Makefile     : vision_pi_rtw.mk
-## Generated on : Mon Nov 30 07:58:54 2026
+## Generated on : Mon Nov 30 09:18:42 2026
 ## Final product: $(START_DIR)/vision_pi.elf
 ## Product type : executable
 ## 
@@ -203,7 +203,7 @@ DEFINES = $(DEFINES_) $(DEFINES_CUSTOM) $(DEFINES_SKIPFORSIL) $(DEFINES_STANDARD
 ## SOURCE FILES
 ###########################################################################
 
-SRCS = $(MATLAB_ROOT)/toolbox/rpib/rpiutils/src/MW_SDL_video_display.c $(START_DIR)/codegen/exe/vision_pi/coder_posix_time.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_main_terminate.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_data.c $(START_DIR)/codegen/exe/vision_pi/rt_nonfinite.c $(START_DIR)/codegen/exe/vision_pi/rtGetNaN.c $(START_DIR)/codegen/exe/vision_pi/rtGetInf.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_initialize.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_terminate.c $(START_DIR)/codegen/exe/vision_pi/vision_pi.c $(START_DIR)/codegen/exe/vision_pi/raspi.c $(START_DIR)/codegen/exe/vision_pi/tic.c $(START_DIR)/codegen/exe/vision_pi/webcam.c $(START_DIR)/codegen/exe/vision_pi/eye.c $(START_DIR)/codegen/exe/vision_pi/procesar_frame.c $(START_DIR)/codegen/exe/vision_pi/hsv_mascara.c $(START_DIR)/codegen/exe/vision_pi/minOrMax.c $(START_DIR)/codegen/exe/vision_pi/ixfun.c $(START_DIR)/codegen/exe/vision_pi/findHelper.c $(START_DIR)/codegen/exe/vision_pi/morf.c $(START_DIR)/codegen/exe/vision_pi/bwlabel.c $(START_DIR)/codegen/exe/vision_pi/accumarray.c $(START_DIR)/codegen/exe/vision_pi/any.c $(START_DIR)/codegen/exe/vision_pi/mod.c $(START_DIR)/codegen/exe/vision_pi/trazar_contorno.c $(START_DIR)/codegen/exe/vision_pi/puntos_sin_distorsion.c $(START_DIR)/codegen/exe/vision_pi/sum.c $(START_DIR)/codegen/exe/vision_pi/ocv_aprox_poligono.c $(START_DIR)/codegen/exe/vision_pi/ocv_transformacion_perspectiva.c $(START_DIR)/codegen/exe/vision_pi/mldivide.c $(START_DIR)/codegen/exe/vision_pi/norm.c $(START_DIR)/codegen/exe/vision_pi/svd.c $(START_DIR)/codegen/exe/vision_pi/svd1.c $(START_DIR)/codegen/exe/vision_pi/xzlangeM.c $(START_DIR)/codegen/exe/vision_pi/xnrm2.c $(START_DIR)/codegen/exe/vision_pi/xdotc.c $(START_DIR)/codegen/exe/vision_pi/det.c $(START_DIR)/codegen/exe/vision_pi/diag.c $(START_DIR)/codegen/exe/vision_pi/all.c $(START_DIR)/codegen/exe/vision_pi/mrdivide_helper.c $(START_DIR)/codegen/exe/vision_pi/inv.c $(START_DIR)/codegen/exe/vision_pi/meshgrid.c $(START_DIR)/codegen/exe/vision_pi/interp2.c $(START_DIR)/codegen/exe/vision_pi/isequal.c $(START_DIR)/codegen/exe/vision_pi/abs.c $(START_DIR)/codegen/exe/vision_pi/combineVectorElements.c $(START_DIR)/codegen/exe/vision_pi/contornos_figuras.c $(START_DIR)/codegen/exe/vision_pi/primer_pixel.c $(START_DIR)/codegen/exe/vision_pi/separar_pegadas.c $(START_DIR)/codegen/exe/vision_pi/median.c $(START_DIR)/codegen/exe/vision_pi/quickselect.c $(START_DIR)/codegen/exe/vision_pi/nombre_color.c $(START_DIR)/codegen/exe/vision_pi/cat.c $(START_DIR)/codegen/exe/vision_pi/rasgos_forma.c $(START_DIR)/codegen/exe/vision_pi/sortLE.c $(START_DIR)/codegen/exe/vision_pi/diff.c $(START_DIR)/codegen/exe/vision_pi/colon.c $(START_DIR)/codegen/exe/vision_pi/contar_esquinas.c $(START_DIR)/codegen/exe/vision_pi/dibujar_vista.c $(START_DIR)/codegen/exe/vision_pi/letra_5x7.c $(START_DIR)/codegen/exe/vision_pi/toc.c $(START_DIR)/codegen/exe/vision_pi/CoderTimeAPI.c $(START_DIR)/codegen/exe/vision_pi/examples/main.c $(START_DIR)/codegen/exe/vision_pi/homografia_verde.c $(START_DIR)/codegen/exe/vision_pi/esquinas_desde_homografia.c $(START_DIR)/codegen/exe/vision_pi/pose_camara.c $(START_DIR)/codegen/exe/vision_pi/ocv_warp_perspectiva.c $(START_DIR)/codegen/exe/vision_pi/centro_camara.c $(START_DIR)/codegen/exe/vision_pi/analizar_piezas.c $(START_DIR)/codegen/exe/vision_pi/floor.c $(START_DIR)/codegen/exe/vision_pi/useConstantDim.c $(START_DIR)/codegen/exe/vision_pi/sqrt.c $(START_DIR)/codegen/exe/vision_pi/xaxpy.c $(START_DIR)/codegen/exe/vision_pi/xrotg.c $(START_DIR)/codegen/exe/vision_pi/xrot.c $(START_DIR)/codegen/exe/vision_pi/xswap.c $(START_DIR)/codegen/exe/vision_pi/rellenar_huecos.c $(START_DIR)/codegen/exe/vision_pi/vmedian.c $(START_DIR)/codegen/exe/vision_pi/sortrows.c $(START_DIR)/codegen/exe/vision_pi/sort.c $(START_DIR)/codegen/exe/vision_pi/sortIdx.c $(START_DIR)/codegen/exe/vision_pi/acos.c $(START_DIR)/codegen/exe/vision_pi/xzlascl.c $(START_DIR)/codegen/exe/vision_pi/find.c $(START_DIR)/codegen/exe/vision_pi/div.c $(START_DIR)/codegen/exe/vision_pi/ocv_centroide.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_emxutil.c $(MATLAB_ROOT)/toolbox/rpib/raspiML/src/MW_raspi_init.c $(MATLAB_ROOT)/toolbox/rpib/raspiML/src/periphs/MW_Pyserver_control.c $(MATLAB_ROOT)/toolbox/rpib/raspiML/src/linuxtimelogger/linuxTimeLogger.c
+SRCS = $(MATLAB_ROOT)/toolbox/rpib/rpiutils/src/MW_SDL_video_display.c $(START_DIR)/codegen/exe/vision_pi/coder_posix_time.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_main_terminate.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_data.c $(START_DIR)/codegen/exe/vision_pi/rt_nonfinite.c $(START_DIR)/codegen/exe/vision_pi/rtGetNaN.c $(START_DIR)/codegen/exe/vision_pi/rtGetInf.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_initialize.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_terminate.c $(START_DIR)/codegen/exe/vision_pi/vision_pi.c $(START_DIR)/codegen/exe/vision_pi/raspi.c $(START_DIR)/codegen/exe/vision_pi/tic.c $(START_DIR)/codegen/exe/vision_pi/webcam.c $(START_DIR)/codegen/exe/vision_pi/eye.c $(START_DIR)/codegen/exe/vision_pi/procesar_frame.c $(START_DIR)/codegen/exe/vision_pi/ocv.c $(START_DIR)/codegen/exe/vision_pi/minOrMax.c $(START_DIR)/codegen/exe/vision_pi/ixfun.c $(START_DIR)/codegen/exe/vision_pi/findHelper.c $(START_DIR)/codegen/exe/vision_pi/bwlabel.c $(START_DIR)/codegen/exe/vision_pi/accumarray.c $(START_DIR)/codegen/exe/vision_pi/any.c $(START_DIR)/codegen/exe/vision_pi/mod.c $(START_DIR)/codegen/exe/vision_pi/sum.c $(START_DIR)/codegen/exe/vision_pi/mldivide.c $(START_DIR)/codegen/exe/vision_pi/norm.c $(START_DIR)/codegen/exe/vision_pi/svd.c $(START_DIR)/codegen/exe/vision_pi/svd1.c $(START_DIR)/codegen/exe/vision_pi/xzlangeM.c $(START_DIR)/codegen/exe/vision_pi/xnrm2.c $(START_DIR)/codegen/exe/vision_pi/xdotc.c $(START_DIR)/codegen/exe/vision_pi/det.c $(START_DIR)/codegen/exe/vision_pi/diag.c $(START_DIR)/codegen/exe/vision_pi/all.c $(START_DIR)/codegen/exe/vision_pi/mrdivide_helper.c $(START_DIR)/codegen/exe/vision_pi/inv.c $(START_DIR)/codegen/exe/vision_pi/meshgrid.c $(START_DIR)/codegen/exe/vision_pi/interp2.c $(START_DIR)/codegen/exe/vision_pi/isequal.c $(START_DIR)/codegen/exe/vision_pi/abs.c $(START_DIR)/codegen/exe/vision_pi/combineVectorElements.c $(START_DIR)/codegen/exe/vision_pi/piezas.c $(START_DIR)/codegen/exe/vision_pi/median.c $(START_DIR)/codegen/exe/vision_pi/quickselect.c $(START_DIR)/codegen/exe/vision_pi/cat.c $(START_DIR)/codegen/exe/vision_pi/sortLE.c $(START_DIR)/codegen/exe/vision_pi/diff.c $(START_DIR)/codegen/exe/vision_pi/colon.c $(START_DIR)/codegen/exe/vision_pi/dibujar_vista.c $(START_DIR)/codegen/exe/vision_pi/toc.c $(START_DIR)/codegen/exe/vision_pi/CoderTimeAPI.c $(START_DIR)/codegen/exe/vision_pi/examples/main.c $(START_DIR)/codegen/exe/vision_pi/marco.c $(START_DIR)/codegen/exe/vision_pi/floor.c $(START_DIR)/codegen/exe/vision_pi/useConstantDim.c $(START_DIR)/codegen/exe/vision_pi/sqrt.c $(START_DIR)/codegen/exe/vision_pi/xaxpy.c $(START_DIR)/codegen/exe/vision_pi/xrotg.c $(START_DIR)/codegen/exe/vision_pi/xrot.c $(START_DIR)/codegen/exe/vision_pi/xswap.c $(START_DIR)/codegen/exe/vision_pi/vmedian.c $(START_DIR)/codegen/exe/vision_pi/sortrows.c $(START_DIR)/codegen/exe/vision_pi/sort.c $(START_DIR)/codegen/exe/vision_pi/sortIdx.c $(START_DIR)/codegen/exe/vision_pi/acos.c $(START_DIR)/codegen/exe/vision_pi/xzlascl.c $(START_DIR)/codegen/exe/vision_pi/find.c $(START_DIR)/codegen/exe/vision_pi/div.c $(START_DIR)/codegen/exe/vision_pi/vision_pi_emxutil.c $(MATLAB_ROOT)/toolbox/rpib/raspiML/src/MW_raspi_init.c $(MATLAB_ROOT)/toolbox/rpib/raspiML/src/periphs/MW_Pyserver_control.c $(MATLAB_ROOT)/toolbox/rpib/raspiML/src/linuxtimelogger/linuxTimeLogger.c
 
 ALL_SRCS = $(SRCS)
 
@@ -211,7 +211,7 @@ ALL_SRCS = $(SRCS)
 ## OBJECTS
 ###########################################################################
 
-OBJS = MW_SDL_video_display.c.o coder_posix_time.c.o vision_pi_main_terminate.c.o vision_pi_data.c.o rt_nonfinite.c.o rtGetNaN.c.o rtGetInf.c.o vision_pi_initialize.c.o vision_pi_terminate.c.o vision_pi.c.o raspi.c.o tic.c.o webcam.c.o eye.c.o procesar_frame.c.o hsv_mascara.c.o minOrMax.c.o ixfun.c.o findHelper.c.o morf.c.o bwlabel.c.o accumarray.c.o any.c.o mod.c.o trazar_contorno.c.o puntos_sin_distorsion.c.o sum.c.o ocv_aprox_poligono.c.o ocv_transformacion_perspectiva.c.o mldivide.c.o norm.c.o svd.c.o svd1.c.o xzlangeM.c.o xnrm2.c.o xdotc.c.o det.c.o diag.c.o all.c.o mrdivide_helper.c.o inv.c.o meshgrid.c.o interp2.c.o isequal.c.o abs.c.o combineVectorElements.c.o contornos_figuras.c.o primer_pixel.c.o separar_pegadas.c.o median.c.o quickselect.c.o nombre_color.c.o cat.c.o rasgos_forma.c.o sortLE.c.o diff.c.o colon.c.o contar_esquinas.c.o dibujar_vista.c.o letra_5x7.c.o toc.c.o CoderTimeAPI.c.o main.c.o homografia_verde.c.o esquinas_desde_homografia.c.o pose_camara.c.o ocv_warp_perspectiva.c.o centro_camara.c.o analizar_piezas.c.o floor.c.o useConstantDim.c.o sqrt.c.o xaxpy.c.o xrotg.c.o xrot.c.o xswap.c.o rellenar_huecos.c.o vmedian.c.o sortrows.c.o sort.c.o sortIdx.c.o acos.c.o xzlascl.c.o find.c.o div.c.o ocv_centroide.c.o vision_pi_emxutil.c.o MW_raspi_init.c.o MW_Pyserver_control.c.o linuxTimeLogger.c.o
+OBJS = MW_SDL_video_display.c.o coder_posix_time.c.o vision_pi_main_terminate.c.o vision_pi_data.c.o rt_nonfinite.c.o rtGetNaN.c.o rtGetInf.c.o vision_pi_initialize.c.o vision_pi_terminate.c.o vision_pi.c.o raspi.c.o tic.c.o webcam.c.o eye.c.o procesar_frame.c.o ocv.c.o minOrMax.c.o ixfun.c.o findHelper.c.o bwlabel.c.o accumarray.c.o any.c.o mod.c.o sum.c.o mldivide.c.o norm.c.o svd.c.o svd1.c.o xzlangeM.c.o xnrm2.c.o xdotc.c.o det.c.o diag.c.o all.c.o mrdivide_helper.c.o inv.c.o meshgrid.c.o interp2.c.o isequal.c.o abs.c.o combineVectorElements.c.o piezas.c.o median.c.o quickselect.c.o cat.c.o sortLE.c.o diff.c.o colon.c.o dibujar_vista.c.o toc.c.o CoderTimeAPI.c.o main.c.o marco.c.o floor.c.o useConstantDim.c.o sqrt.c.o xaxpy.c.o xrotg.c.o xrot.c.o xswap.c.o vmedian.c.o sortrows.c.o sort.c.o sortIdx.c.o acos.c.o xzlascl.c.o find.c.o div.c.o vision_pi_emxutil.c.o MW_raspi_init.c.o MW_Pyserver_control.c.o linuxTimeLogger.c.o
 
 ALL_OBJS = $(OBJS)
 
@@ -476,7 +476,7 @@ procesar_frame.c.o : $(START_DIR)/codegen/exe/vision_pi/procesar_frame.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
-hsv_mascara.c.o : $(START_DIR)/codegen/exe/vision_pi/hsv_mascara.c
+ocv.c.o : $(START_DIR)/codegen/exe/vision_pi/ocv.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -489,10 +489,6 @@ ixfun.c.o : $(START_DIR)/codegen/exe/vision_pi/ixfun.c
 
 
 findHelper.c.o : $(START_DIR)/codegen/exe/vision_pi/findHelper.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-morf.c.o : $(START_DIR)/codegen/exe/vision_pi/morf.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -512,23 +508,7 @@ mod.c.o : $(START_DIR)/codegen/exe/vision_pi/mod.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
-trazar_contorno.c.o : $(START_DIR)/codegen/exe/vision_pi/trazar_contorno.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-puntos_sin_distorsion.c.o : $(START_DIR)/codegen/exe/vision_pi/puntos_sin_distorsion.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
 sum.c.o : $(START_DIR)/codegen/exe/vision_pi/sum.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-ocv_aprox_poligono.c.o : $(START_DIR)/codegen/exe/vision_pi/ocv_aprox_poligono.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-ocv_transformacion_perspectiva.c.o : $(START_DIR)/codegen/exe/vision_pi/ocv_transformacion_perspectiva.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -600,15 +580,7 @@ combineVectorElements.c.o : $(START_DIR)/codegen/exe/vision_pi/combineVectorElem
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
-contornos_figuras.c.o : $(START_DIR)/codegen/exe/vision_pi/contornos_figuras.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-primer_pixel.c.o : $(START_DIR)/codegen/exe/vision_pi/primer_pixel.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-separar_pegadas.c.o : $(START_DIR)/codegen/exe/vision_pi/separar_pegadas.c
+piezas.c.o : $(START_DIR)/codegen/exe/vision_pi/piezas.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -620,15 +592,7 @@ quickselect.c.o : $(START_DIR)/codegen/exe/vision_pi/quickselect.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
-nombre_color.c.o : $(START_DIR)/codegen/exe/vision_pi/nombre_color.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
 cat.c.o : $(START_DIR)/codegen/exe/vision_pi/cat.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-rasgos_forma.c.o : $(START_DIR)/codegen/exe/vision_pi/rasgos_forma.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -644,15 +608,7 @@ colon.c.o : $(START_DIR)/codegen/exe/vision_pi/colon.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
-contar_esquinas.c.o : $(START_DIR)/codegen/exe/vision_pi/contar_esquinas.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
 dibujar_vista.c.o : $(START_DIR)/codegen/exe/vision_pi/dibujar_vista.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-letra_5x7.c.o : $(START_DIR)/codegen/exe/vision_pi/letra_5x7.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -668,27 +624,7 @@ main.c.o : $(START_DIR)/codegen/exe/vision_pi/examples/main.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
-homografia_verde.c.o : $(START_DIR)/codegen/exe/vision_pi/homografia_verde.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-esquinas_desde_homografia.c.o : $(START_DIR)/codegen/exe/vision_pi/esquinas_desde_homografia.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-pose_camara.c.o : $(START_DIR)/codegen/exe/vision_pi/pose_camara.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-ocv_warp_perspectiva.c.o : $(START_DIR)/codegen/exe/vision_pi/ocv_warp_perspectiva.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-centro_camara.c.o : $(START_DIR)/codegen/exe/vision_pi/centro_camara.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-analizar_piezas.c.o : $(START_DIR)/codegen/exe/vision_pi/analizar_piezas.c
+marco.c.o : $(START_DIR)/codegen/exe/vision_pi/marco.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -717,10 +653,6 @@ xrot.c.o : $(START_DIR)/codegen/exe/vision_pi/xrot.c
 
 
 xswap.c.o : $(START_DIR)/codegen/exe/vision_pi/xswap.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-rellenar_huecos.c.o : $(START_DIR)/codegen/exe/vision_pi/rellenar_huecos.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 
@@ -753,10 +685,6 @@ find.c.o : $(START_DIR)/codegen/exe/vision_pi/find.c
 
 
 div.c.o : $(START_DIR)/codegen/exe/vision_pi/div.c
-	$(CC) $(CFLAGS) -o "$@" "$<"
-
-
-ocv_centroide.c.o : $(START_DIR)/codegen/exe/vision_pi/ocv_centroide.c
 	$(CC) $(CFLAGS) -o "$@" "$<"
 
 

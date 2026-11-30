@@ -47,19 +47,19 @@ coder.varsize('mask', [Inf, Inf], [1, 1]);
 ventana = [0, 0, 0, 0];
 if hay_caja
     x1 = caja(1); y1 = caja(2); x2 = caja(3); y2 = caja(4);
-    [M, encontrado, mv] = homografia_verde(rgb(y1:y2, x1:x2, :), lado, cfg.verde_bajo, cfg.verde_alto, ...
+    [M, encontrado, mv] = marco.homografia(rgb(y1:y2, x1:x2, :), lado, cfg.verde_bajo, cfg.verde_alto, ...
                                            K, dist, [x1 - 1, y1 - 1]);
     if encontrado
         mask = mv; ventana = [x1, y1, x2, y2];   % solo la ventana (menos datos de regreso)
     end
 end
 if ~encontrado
-    [M, encontrado, mask] = homografia_verde(rgb, lado, cfg.verde_bajo, cfg.verde_alto, K, dist, [0, 0]);
+    [M, encontrado, mask] = marco.homografia(rgb, lado, cfg.verde_bajo, cfg.verde_alto, K, dist, [0, 0]);
 end
 if encontrado
     % caja del borde interno del marco (esquinas de M) agrandada hasta VENTANA de la imagen,
     % con al menos 60 px de margen (ancho de la cinta verde + el cierre 13x13)
-    e = esquinas_desde_homografia(M, lado);
+    e = marco.esquinas(M, lado);
     bx1 = min(e(:, 1)); bx2 = max(e(:, 1)); by1 = min(e(:, 2)); by2 = max(e(:, 2));
     s = (bx2 - bx1) + (by2 - by1);
     m = (-s + sqrt(s ^ 2 - 4 * ((bx2 - bx1) * (by2 - by1) - VENTANA * Himg * Wimg))) / 4;
@@ -77,22 +77,22 @@ coder.varsize('out.mask', [Inf, Inf], [1, 1]);
 coder.varsize('out.cont_xy', [Inf, 2], [1, 0]);
 if ~encontrado || cfg.solo_marco, return; end
 if cfg.suavizar
-    esq = esquinas_desde_homografia(M, lado);
+    esq = marco.esquinas(M, lado);
     if hay_prev && max(abs(esq(:) - esq_prev(:))) < 40
         esq = (1 - cfg.alfa) * esq_prev + cfg.alfa * esq;
     end
     esq_prev = esq; hay_prev = true;
-    M = ocv_transformacion_perspectiva(esq, [0, 0; lado - 1, 0; lado - 1, lado - 1; 0, lado - 1]);
+    M = ocv.transformacion_perspectiva(esq, [0, 0; lado - 1, 0; lado - 1, lado - 1; 0, lado - 1]);
     out.M = M;
 end
 if hayK && cfg.lado_marco_mm > 0 && cfg.altura_cara_mm > 0
-    [R, t, ok] = pose_camara(esquinas_desde_homografia(M, lado), cfg.lado_marco_mm, K);
+    [R, t, ok] = marco.pose(marco.esquinas(M, lado), cfg.lado_marco_mm, K);
     if ~ok, out.estado = 2; return; end
-    Mh = homografia_a_altura(R, t, K, cfg.lado_marco_mm, cfg.altura_cara_mm, lado);
-    out.plano = ocv_warp_perspectiva(rgb, Mh, lado, K, dist);
-    [out.nadir_px, out.altura_mm] = centro_camara(R, t, cfg.lado_marco_mm, lado);
+    Mh = marco.homografia_a_altura(R, t, K, cfg.lado_marco_mm, cfg.altura_cara_mm, lado);
+    out.plano = ocv.warp_perspectiva(rgb, Mh, lado, K, dist);
+    [out.nadir_px, out.altura_mm] = marco.centro_camara(R, t, cfg.lado_marco_mm, lado);
 else
-    out.plano = ocv_warp_perspectiva(rgb, M, lado, K, dist);
+    out.plano = ocv.warp_perspectiva(rgb, M, lado, K, dist);
 end
 % Reusar: se compara la imagen CRUDA solo dentro del tablero (caja del borde interno del marco
 % del ultimo frame analizado, 10 px hacia adentro), en bloques de 8x8 px, contra la de ese frame
@@ -113,9 +113,9 @@ if iguales
     out.n = n_p; out.datos = datos_p; out.cont_xy = xy_p; out.cont_ini = ini_p; out.cont_n = num_p;
     out.reusado = true;
 else
-    [out.n, out.datos, out.cont_xy, out.cont_ini, out.cont_n] = analizar_piezas(out.plano, cfg.umbrales, cfg.azul_dif);
+    [out.n, out.datos, out.cont_xy, out.cont_ini, out.cont_n] = piezas.analizar(out.plano, cfg.umbrales, cfg.azul_dif);
     n_p = out.n; datos_p = out.datos; xy_p = out.cont_xy; ini_p = out.cont_ini; num_p = out.cont_n;
-    e = esquinas_desde_homografia(M, lado);
+    e = marco.esquinas(M, lado);
     caja_ref = [max(1, ceil(min(e(:, 1)) + 10)), max(1, ceil(min(e(:, 2)) + 10)), ...
                 min(Wimg, floor(max(e(:, 1)) - 10)), min(Himg, floor(max(e(:, 2)) - 10))];
     hay_ref = caja_ref(3) - caja_ref(1) >= 16 && caja_ref(4) - caja_ref(2) >= 16;

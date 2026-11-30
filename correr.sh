@@ -9,6 +9,7 @@
 #    durante unos segundos /dev/video* no existe: si el binario arranca en ese momento, falla;
 #  - /dev/shm/plano_pi.rgb de root no se puede sobrescribir y Python lo ve viejo.
 cd "$(dirname "$0")"
+[ -z "$DISPLAY" ] && export DISPLAY=:0      # por SSH: las ventanas salen en la pantalla de la Pi
 
 # 1. Detener cualquier vision_pi anterior (el de deploy corre como root y ocupa la camara)
 if pgrep -f vision_pi.elf > /dev/null; then

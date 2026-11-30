@@ -12,19 +12,15 @@
 /* Include files */
 #include "procesar_frame.h"
 #include "abs.h"
-#include "analizar_piezas.h"
 #include "any.h"
-#include "centro_camara.h"
 #include "combineVectorElements.h"
-#include "esquinas_desde_homografia.h"
 #include "eye.h"
-#include "homografia_verde.h"
 #include "isequal.h"
+#include "marco.h"
 #include "minOrMax.h"
 #include "mrdivide_helper.h"
-#include "ocv_transformacion_perspectiva.h"
-#include "ocv_warp_perspectiva.h"
-#include "pose_camara.h"
+#include "ocv.h"
+#include "piezas.h"
 #include "rt_nonfinite.h"
 #include "sum.h"
 #include "vision_pi_emxutil.h"
@@ -342,7 +338,7 @@ void procesar_frame(const unsigned char rgb[8227008], bool cfg_reiniciar,
     b_dv[0] = caja[0] - 1.0;
     b_dv[1] = caja[1] - 1.0;
     emxInit_boolean_T(&mv, 2);
-    encontrado = homografia_verde(b_rgb, b_dv, mv, M);
+    encontrado = marco_homografia(b_rgb, b_dv, mv, M);
     mv_data = mv->data;
     if (encontrado) {
       loop_ub = out->mask->size[0] * out->mask->size[1];
@@ -358,7 +354,7 @@ void procesar_frame(const unsigned char rgb[8227008], bool cfg_reiniciar,
     emxFree_boolean_T(&mv);
   }
   if (!encontrado) {
-    encontrado = b_homografia_verde(rgb, M, mask);
+    encontrado = b_marco_homografia(rgb, M, mask);
     loop_ub = out->mask->size[0] * out->mask->size[1];
     out->mask->size[0] = 1242;
     out->mask->size[1] = 2208;
@@ -377,7 +373,7 @@ void procesar_frame(const unsigned char rgb[8227008], bool cfg_reiniciar,
      * de la imagen, */
     /*  con al menos 60 px de margen (ancho de la cinta verde + el cierre 13x13)
      */
-    esquinas_desde_homografia(M, e);
+    marco_esquinas(M, e);
     bx1 = b_minimum(&e[0]);
     bx2 = b_maximum(&e[0]);
     by1 = b_minimum(&e[4]);
@@ -419,7 +415,7 @@ void procesar_frame(const unsigned char rgb[8227008], bool cfg_reiniciar,
   emxInit_boolean_T(&c_peq, 3);
   if (encontrado) {
     double t[3];
-    esquinas_desde_homografia(M, e);
+    marco_esquinas(M, e);
     if (hay_prev) {
       double varargin_1[8];
       for (k = 0; k < 8; k++) {
@@ -435,8 +431,8 @@ void procesar_frame(const unsigned char rgb[8227008], bool cfg_reiniciar,
     hay_prev = true;
     ocv_transformacion_perspectiva(e, M);
     memcpy(&out->M[0], &M[0], 9U * sizeof(double));
-    esquinas_desde_homografia(M, e);
-    encontrado = pose_camara(e, K, M, t);
+    marco_esquinas(M, e);
+    encontrado = marco_pose(e, K, M, t);
     if (!encontrado) {
       out->estado = 2.0;
     } else {
@@ -467,7 +463,7 @@ void procesar_frame(const unsigned char rgb[8227008], bool cfg_reiniciar,
       }
       mrdiv(b_K, b_M);
       ocv_warp_perspectiva(rgb, b_M, out->plano);
-      out->altura_mm = centro_camara(M, t, out->nadir_px);
+      out->altura_mm = marco_centro_camara(M, t, out->nadir_px);
       /*  Reusar: se compara la imagen CRUDA solo dentro del tablero (caja del
        * borde interno del marco */
       /*  del ultimo frame analizado, 10 px hacia adentro), en bloques de 8x8
@@ -576,7 +572,7 @@ void procesar_frame(const unsigned char rgb[8227008], bool cfg_reiniciar,
         memcpy(&out->cont_ini[0], &ini_p[0], 32U * sizeof(double));
         memcpy(&out->cont_n[0], &num_p[0], 32U * sizeof(double));
       } else {
-        out->n = analizar_piezas(out->plano, out->datos, out->cont_xy,
+        out->n = piezas_analizar(out->plano, out->datos, out->cont_xy,
                                  out->cont_ini, out->cont_n);
         n_p = out->n;
         memcpy(&datos_p[0], &out->datos[0], 416U * sizeof(double));
