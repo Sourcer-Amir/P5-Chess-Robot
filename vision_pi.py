@@ -1,8 +1,8 @@
 """
-Recibe lo que manda la vision compilada (vision_pi.elf) por el tubo:  ./vision_pi.elf | python3 main.py
-Una linea por frame:   S estado altura_mm c1 ... c64
-  estado 0 ok, 1 sin marco, 2 fallo la pose; c = simbolo de cada casilla del plano (fila 0..7,
-  columna 0..7, por filas): KQRBNP blancas, kqrbnp negras, '.' vacia.
+Lee lo que manda la visión de MATLAB por el tubo (./vision_pi.elf | python3 main.py).
+Llega una línea por foto:  S estado altura c1 ... c64
+  estado: 0 bien, 1 no ve el marco, 2 no pudo calcular la pose.
+  c: lo que hay en cada casilla, fila por fila: KQRBNP blancas, kqrbnp negras, '.' vacía.
 """
 
 import re
@@ -13,13 +13,13 @@ from collections import Counter
 
 from estado_tablero import celda_a_casilla
 
-# el driver de la webcam del Blockset imprime avisos pegados a la linea: se busca la "S "
-CALENTAR_S = 2.0      # la ZED ajusta su exposicion los primeros segundos: esos frames se ignoran
+# A veces el driver de la cámara imprime avisos pegados a la línea, por eso buscamos la "S ".
+CALENTAR_S = 2.0      # los primeros 2 s la ZED ajusta su brillo: esas fotos no se usan
 _LINEA = re.compile(r"S (\d) (-?[\d.]+)((?: \S){64})\s*$")
 
 
 def parsear(linea):
-    """Una linea -> (estado, altura_mm, {casilla: simbolo}) o None si no es una linea de vision."""
+    """Convierte una línea en (estado, altura, {casilla: pieza}), o None si no es de la visión."""
     m = _LINEA.search(linea)
     if not m:
         return None
@@ -32,8 +32,9 @@ def parsear(linea):
 
 
 class Vision:
-    """Lee el tubo en un hilo. leer() da el frame mas nuevo (o None si no hay uno nuevo);
-    leer_estable() vota casilla por casilla entre varios frames nuevos."""
+    """Lee el tubo en otro hilo para no frenar el juego.
+    leer() da la foto más nueva (o None si no llegó una nueva); leer_estable() junta varias
+    fotos y vota casilla por casilla."""
 
     def __init__(self, entrada=None):
         self._entrada = entrada or sys.stdin
@@ -63,7 +64,7 @@ class Vision:
         print("La vision dejo de mandar datos (se cerro vision_pi.elf?)")
 
     def leer(self, espera=0.0):
-        """(estado, altura, obs) del frame mas nuevo que no se ha leido, o None."""
+        """La foto más nueva que no se ha leído (estado, altura, piezas), o None."""
         with self._cv:
             if espera:
                 self._cv.wait_for(lambda: self._num > self._visto or self._fin, espera)
@@ -73,8 +74,9 @@ class Vision:
             return self._ultimo
 
     def leer_estable(self, n=5, descartar=2, espera=5.0):
-        """Vota casilla por casilla (incluido 'vacia') entre n frames nuevos con marco.
-        Se descartan los primeros (pueden ser de antes de que el humano quitara la mano)."""
+        """Junta n fotos nuevas (que sí vean el marco) y en cada casilla se queda con lo que
+        más se repitió, incluido "vacía". Las primeras se tiran porque pueden ser de antes de
+        que quitaras la mano."""
         for _ in range(descartar):
             self.leer(espera)
         obs_n = []

@@ -1,11 +1,10 @@
 """
-Controlador cartesiano para manipulador Lite6.
-- Calibracion pixel del plano rectificado (800x800) -> pose del robot, de dos formas:
-  * 3 puntos: transformacion afin para X, Y y un plano para Z, roll, pitch, yaw.
-  * 9 puntos (malla 3x3, preferida): interpolacion bilineal por cuadrante; corrige errores
-    del brazo que cambian segun la zona del tablero. Se graba con calibrar9.py.
-- Manejo de errores por paso
-Todas las poses de entrada: [x, y, z, roll, pitch, yaw] con mm y GRADOS (como en UFactory Studio).
+Control del brazo UFactory Lite6.
+- Convierte un punto del tablero enderezado (píxeles) a la posición del brazo, interpolando
+  entre los 9 puntos de calibración. Así se corrigen errores del brazo que cambian según la
+  zona del tablero.
+- Mueve una pieza de un lugar a otro y, si algo falla, dice en qué paso fue.
+Las posiciones van como [x, y, z, roll, pitch, yaw] en mm y grados (igual que en UFactory Studio).
 """
 
 import math
@@ -13,25 +12,25 @@ import time
 import numpy as np
 from xarm.wrapper import XArmAPI
 
-ALTURA_SEGURA = 40.0        # mm sobre el punto
-VEL_LINEAL = 80.0           # mm/s en set_position
-VEL_ARTICULAR_DEG = 30.0    # deg/s en movimientos articulares
-TOL_HOME_DEG = 1.0          # diferencia maxima (grados) para considerar que el robot esta en home
+ALTURA_SEGURA = 40.0        # cuántos mm sube el brazo antes de moverse de lado
+VEL_LINEAL = 80.0           # velocidad en línea recta (mm/s)
+VEL_ARTICULAR_DEG = 30.0    # velocidad al girar las articulaciones (grados/s)
+TOL_HOME_DEG = 1.0          # con menos de 1 grado de diferencia ya cuenta como en home
 
 
 class ControladorLite6:
     def __init__(self, ip="172.23.254.167"):
         self.ip = ip
         self.arm = None
-        self.malla = None          # calibracion de 9 puntos: (xs, ys, poses 3x3x6)
-        self.ultimo_error = None   # dict con la etapa y los codigos del ultimo fallo de movimiento
-        self.log = print           # juego.py lo reemplaza por su log con hora
-        # Postura de descanso (grados, J1..J6).
-        # Antes estaba [0, 0.4, -0.3, 2.5, 0, -1.1] (el 2.5 en J4): esa postura choca consigo misma.
+        self.malla = None          # los 9 puntos de calibración
+        self.ultimo_error = None   # qué falló la última vez y en qué paso
+        self.log = print           # juego.py lo cambia por su versión con la hora
+        # La postura de descanso (home), en grados para cada articulación J1..J6.
         self.angulos_home = [0.0, 0.0, 2.5, 0.0, 0.0, 0.0]
 
-    # ------------------------------------------------------------------ conexion
+    # ------------------------------------------------------------------ conexión
     def conectar(self, sensibilidad_colision=3):
+        # se conecta, limpia errores viejos y deja el brazo listo para moverse
         self.arm = XArmAPI(self.ip)
         self.arm.clean_warn()
         self.arm.clean_error()
@@ -47,6 +46,7 @@ class ControladorLite6:
             self.arm.disconnect()
 
     def _preparar(self):
+        # limpia errores y vuelve a habilitar el brazo antes de cada movimiento
         self.arm.clean_warn()
         self.arm.clean_error()
         self.arm.motion_enable(True)
@@ -54,12 +54,11 @@ class ControladorLite6:
         self.arm.set_state(0)
         time.sleep(0.2)
 
-    # ---------------------------------------------------------------- calibracion
+    # ---------------------------------------------------------------- calibración
     def configurar_calibracion_9puntos(self, puntos):
         """
-        puntos: lista de 9 dicts {"px", "py", "pose": [x, y, z, roll, pitch, yaw]} (mm y grados)
-        sobre una malla 3x3 (3 valores distintos de px y 3 de py), grabados ya a la altura de agarre
-        (config.PUNTOS_9).
+        Guarda los 9 puntos de calibración (config.PUNTOS_9): una malla de 3x3 sobre el tablero,
+        con la posición del brazo ya a la altura para agarrar.
         """
         xs = sorted({float(p["px"]) for p in puntos})
         ys = sorted({float(p["py"]) for p in puntos})
@@ -68,13 +67,14 @@ class ControladorLite6:
         poses = np.zeros((3, 3, 6))
         for p in puntos:
             pose = np.array(p["pose"], float)
-            pose[3] %= 360.0                       # roll continuo alrededor de +-180
+            pose[3] %= 360.0                       # -180 y 180 son el mismo ángulo: así no se promedian mal
             poses[ys.index(float(p["py"])), xs.index(float(p["px"]))] = pose
         self.malla = (np.array(xs), np.array(ys), poses)
 
     def _pose_malla(self, px, py):
-        """Interpolacion bilineal en el cuadrante de la malla 3x3 que contiene (px, py).
-        Fuera de la malla (p. ej. casillas de la orilla) extrapola con el cuadrante mas cercano."""
+        """Busca en cuál de los 4 cuadros de la malla cae el punto y mezcla las posiciones de sus 4
+        esquinas según qué tan cerca está de cada una. Las casillas de la orilla quedan un poco
+        afuera de la malla y se calculan con el cuadro más cercano."""
         xs, ys, poses = self.malla
         i = 0 if px < xs[1] else 1
         j = 0 if py < ys[1] else 1
@@ -85,13 +85,14 @@ class ControladorLite6:
         return [float(v) for v in p]
 
     def pixel_a_pose(self, px, py):
-        """[x, y, z, roll, pitch, yaw] (mm y grados) de un pixel del plano 800x800, con la malla de 9 puntos."""
+        """A dónde mandar el brazo para un punto del tablero enderezado (en píxeles)."""
         x, y, z, roll, pitch, yaw = self._pose_malla(px, py)
         if roll > 180.0:
             roll -= 360.0
         return [x, y, z, roll, pitch, yaw]
 
     def casillero_a_pixel(self, fila, col, lado=800):
+        # el centro de una casilla, en píxeles
         tam = lado / 8.0
         return (col * tam) + tam / 2.0, (fila * tam) + tam / 2.0
 
@@ -102,12 +103,13 @@ class ControladorLite6:
 
     @staticmethod
     def _arriba(pose, dz=ALTURA_SEGURA):
+        # la misma posición pero 40 mm más arriba
         q = list(pose)
         q[2] += dz
         return q
 
     def _fallo(self, etapa, code, pose_rad=None, extra=""):
-        """Guarda y reporta un fallo de movimiento con los codigos del controlador."""
+        """Guarda e imprime qué movimiento falló y los códigos de error del brazo."""
         err = getattr(self.arm, "error_code", None)
         warn = getattr(self.arm, "warn_code", None)
         estado = getattr(self.arm, "state", None)
@@ -123,7 +125,7 @@ class ControladorLite6:
                      "suele aparecer como error de colision / corriente anormal)")
 
     def _mover(self, pose_rad, etapa="movimiento lineal"):
-        """Movimiento lineal. pose_rad = [x, y, z, roll, pitch, yaw] con angulos en radianes."""
+        """Mueve el brazo en línea recta (aquí los ángulos van en radianes)."""
         code = self.arm.set_position(x=pose_rad[0], y=pose_rad[1], z=pose_rad[2],
                                      roll=pose_rad[3], pitch=pose_rad[4], yaw=pose_rad[5],
                                      speed=VEL_LINEAL, is_radian=True, wait=True)
@@ -132,8 +134,8 @@ class ControladorLite6:
         return code == 0
 
     def _acercar(self, pose_rad, etapa):
-        """Acercamiento desde home: primero en LINEA RECTA (el home ya tiene el gripper hacia abajo, asi
-        la muneca no gira); si el controlador no puede, se usa la cinematica inversa como respaldo."""
+        """Lleva el brazo desde home hasta arriba de la pieza. Primero intenta en línea recta (así la
+        muñeca no gira); si no se puede, calcula los ángulos de las articulaciones."""
         code = self.arm.set_position(x=pose_rad[0], y=pose_rad[1], z=pose_rad[2],
                                      roll=pose_rad[3], pitch=pose_rad[4], yaw=pose_rad[5],
                                      speed=VEL_LINEAL, is_radian=True, wait=True)
@@ -144,10 +146,9 @@ class ControladorLite6:
         return self._ir_articular(pose_rad, etapa)
 
     def _ir_articular(self, pose_rad, etapa="aproximacion articular"):
-        """Va a una pose cartesiana mediante IK y movimiento articular (evita trayectorias lineales imposibles).
-        Si la cinematica inversa no encuentra solucion (p. ej. cerca de una singularidad con el gripper
-        vertical), prueba la misma posicion con pequenos giros de orientacion; si nada funciona, intenta un
-        movimiento lineal (el controlador a veces si llega asi, como paso con d1)."""
+        """Llega a una posición calculando el ángulo de cada articulación (cinemática inversa).
+        Si no encuentra solución, prueba inclinando la pinza un poquito; si aun así no, intenta en
+        línea recta como último recurso."""
         variantes = [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 3.0), (0.0, -3.0), (2.0, 5.0), (-2.0, -5.0)]
         for dpitch, dyaw in variantes:
             p = list(pose_rad)
@@ -175,20 +176,21 @@ class ControladorLite6:
         return self._mover(pose_rad, etapa + " (lineal)")
 
     def angulos_actuales(self):
-        """Angulos reales de las 6 articulaciones en grados (None si no se pudieron leer)."""
+        """Los ángulos actuales de las 6 articulaciones, en grados (None si no se pudieron leer)."""
         code, ang = self.arm.get_servo_angle(is_radian=False)
         if code != 0 or ang is None:
             return None
         return [float(a) for a in ang[:6]]
 
     def en_home(self, tol=TOL_HOME_DEG):
+        # ¿el brazo está en su postura de descanso?
         ang = self.angulos_actuales()
         if ang is None:
             return False
         return max(abs(a - b) for a, b in zip(ang, self.angulos_home)) <= tol
 
     def ir_a_posicion_home(self, intentos=2):
-        """Va al home (angulos fijos) y COMPRUEBA que llego. Registra la diferencia en el log."""
+        """Regresa a home y revisa que de verdad haya llegado."""
         if not self.arm:
             return False
         for k in range(intentos):
@@ -208,7 +210,7 @@ class ControladorLite6:
         return False
 
     def _revisar_llegada(self, pose_rad, etapa):
-        """Compara la posicion pedida con la que reporta el robot y la registra (mm)."""
+        """Imprime qué tan lejos quedó el brazo de donde le pedimos (en mm)."""
         code, pos = self.arm.get_position(is_radian=True)
         if code != 0 or pos is None:
             return
@@ -218,16 +220,15 @@ class ControladorLite6:
                  + ("   <-- REVISAR" if err > 1.0 else ""))
 
     def mover_pieza(self, pose_origen, pose_destino):
-        """Toma en pose_origen y suelta en pose_destino (poses en mm y grados).
-        Si falla, deja en self.ultimo_error la etapa y los codigos, y 'lleva_pieza' indica si la pieza
-        podria haber quedado en el gripper."""
+        """Toma una pieza en pose_origen y la deja en pose_destino. Si algo falla, guarda en qué
+        paso fue y si la pieza pudo haberse quedado en la pinza."""
         if not self.arm:
             self.log("Robot no conectado.")
             return False
         self.ultimo_error = None
         self._preparar()
 
-        # 0. Salir siempre desde home: asi el brazo llega con la misma postura con la que se calibro
+        # 0. Siempre salimos desde home, para llegar con la misma postura con la que calibramos.
         if not self.en_home():
             self.log("   el robot no estaba en home: va primero a home")
             if not self.ir_a_posicion_home():
@@ -242,31 +243,31 @@ class ControladorLite6:
                 self.ultimo_error["lleva_pieza"] = lleva
             return False
 
-        # 1. Abrir gripper y aproximacion articular sobre el origen
+        # 1. Abrimos la pinza y nos ponemos arriba de la pieza.
         self.abrir_gripper()
         if not self._acercar(o_up, "ir arriba del origen"):
             return falla(False)
 
-        # 2. Descenso al origen y agarre
+        # 2. Bajamos y la agarramos.
         if not self._mover(o, "bajar al origen"):
             return falla(False)
         self._revisar_llegada(o, "origen")
         self.cerrar_gripper()
 
-        # 3. Elevacion y traslado (sin detener el gripper: se mantiene cerrado)
+        # 3. Subimos, nos movemos arriba del destino y bajamos (la pinza sigue cerrada).
         for paso, etapa in ((o_up, "subir con la pieza"), (d_up, "trasladar arriba del destino"),
                             (d, "bajar al destino")):
             if not self._mover(paso, etapa):
                 return falla(True)
         self._revisar_llegada(d, "destino")
 
-        # 4. Soltar en destino y elevar
+        # 4. Soltamos y subimos.
         self.abrir_gripper()
         if not self._mover(d_up, "subir despues de soltar"):
             return falla(False)
         self.detener_gripper()
 
-        # 5. Home (comprobado; si no llega, el siguiente movimiento lo vuelve a intentar al inicio)
+        # 5. Regresamos a home (si no llega, el siguiente movimiento lo vuelve a intentar).
         self.ir_a_posicion_home()
         return True
 

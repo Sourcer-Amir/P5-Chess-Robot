@@ -1,24 +1,25 @@
 """
-Ventana "Tablero 3D": el estado del juego en 3D con perspectiva y piezas de ajedrez reales
-(estilo Staunton), dibujadas solo con OpenCV + NumPy.
+La ventana "Tablero 3D": el gemelo digital de la partida, con piezas de ajedrez normales en 3D,
+dibujado solo con OpenCV y NumPy.
 
-Que muestra
-- Antes de iniciar: lo que va votando cada casilla.
-- Con la partida iniciada: el tablero del motor de ajedrez, flecha y casillas de la ultima jugada,
-  rey en jaque en rojo, piezas capturadas por cada bando, turno y ultimo mensaje.
-- El tablero imita al real: casillas blancas y negras, marco verde y grosor.
-- Las piezas se dibujan como piezas de ajedrez normales (no como las fisicas del robot), para que
-  se lea la partida de un vistazo sin importar con que formas y colores se impriman.
+Qué muestra
+- Antes de empezar: lo que la votación cree que hay en cada casilla.
+- Ya jugando: el tablero de la partida, la última jugada con una flecha, el rey en rojo si está
+  en jaque, las piezas comidas de cada lado, de quién es el turno y el último mensaje.
+- Dibujamos piezas normales (no las figuras con las que juega el robot) para que cualquiera
+  entienda la partida de un vistazo.
 
-Controles (sobre la ventana)
-- Arrastrar con el boton izquierdo: girar e inclinar.   - Rueda: acercar / alejar.
-- Doble clic: volver a la vista inicial (desde el lado del humano).
+Con el mouse
+- Arrastrar: girar e inclinar.   Rueda: acercar o alejar.   Doble clic: vista inicial.
 
-Detalles de dibujo
-- Camara en orbita alrededor del centro del tablero, proyeccion en perspectiva.
-- Piezas = superficies de revolucion (perfil r-z girado) + cajas (almenas, cruz) + extrusion (caballo).
-- Algoritmo del pintor con eliminacion de caras traseras; sombreado Lambert + luz ambiente.
-- Se dibuja al doble de resolucion y se reduce (antialiasing). Solo se vuelve a dibujar si algo cambio.
+Cómo se dibuja
+- Una cámara virtual da vueltas alrededor del centro del tablero, con perspectiva.
+- Cada pieza es un perfil que se gira (como en un torno), más cajitas para las almenas y la
+  cruz, y un perfil "estirado" para la cabeza del caballo.
+- Pintamos las caras de atrás hacia adelante, solo las que miran a la cámara, más oscuras o
+  más claras según la luz.
+- Se dibuja al doble de tamaño y se reduce para que los bordes se vean suaves, y solo se
+  vuelve a dibujar cuando algo cambió.
 """
 
 import math
@@ -30,10 +31,10 @@ import numpy as np
 import config
 
 NOMBRE = {"k": "rey", "q": "reina", "r": "torre", "b": "alfil", "n": "caballo", "p": "peon"}
-MARCO, GROSOR = 0.45, 0.22          # ancho del marco verde y grosor del tablero (unidades de casilla)
-SEG = 18                            # segmentos alrededor de cada pieza
+MARCO, GROSOR = 0.45, 0.22          # ancho del marco verde y grosor del tablero (en casillas)
+SEG = 18                            # en cuántos lados se divide cada pieza al girarla
 
-# Colores BGR
+# Colores (en el orden de OpenCV: azul, verde, rojo)
 C_CLARA, C_OSCURA = (236, 240, 242), (52, 52, 58)
 C_MARCO, C_CANTO = (64, 135, 42), (40, 85, 28)
 C_PIEZA = {True: (200, 226, 244), False: (78, 70, 66)}   # blancas, negras
@@ -41,10 +42,10 @@ C_ULTIMA, C_JAQUE, C_FLECHA = (40, 200, 240), (50, 50, 230), (0, 170, 255)
 FONDO_ARRIBA, FONDO_ABAJO = (58, 48, 40), (24, 22, 20)
 LUZ = np.array([-0.45, -0.35, 0.82])
 LUZ = LUZ / np.linalg.norm(LUZ)
-SS = 2                              # factor de antialiasing
+SS = 2                              # se dibuja al doble y se reduce
 
 
-# ================================================================ modelos de piezas (unidades de casilla)
+# ================================================================ forma de cada pieza (medidas en casillas)
 def _esfera(zc, r, n=6, desde=-90, hasta=90):
     return [(r * math.cos(math.radians(a)), zc + r * math.sin(math.radians(a)))
             for a in np.linspace(desde, hasta, n)]
@@ -67,7 +68,7 @@ PERFILES = {
                         (0.19, 0.86), (0.12, 0.92), (0, 0.94)],
     "n": _base(0.31) + [(0.20, 0.20), (0, 0.20)],
 }
-# Cabeza del caballo: perfil lateral (adelante, altura); se extruye a lo ancho
+# La cabeza del caballo vista de lado (adelante, altura); luego se le da grosor
 CABEZA_N = [(-0.17, 0.20), (0.14, 0.20), (0.10, 0.34), (0.20, 0.46), (0.25, 0.56), (0.21, 0.62),
             (0.10, 0.60), (0.05, 0.70), (-0.02, 0.76), (-0.10, 0.72), (-0.16, 0.58), (-0.19, 0.38)]
 
@@ -76,7 +77,7 @@ class Vista3D:
     def __init__(self, tam=680, ventana="Tablero 3D"):
         self.tam = tam
         self.ventana = ventana
-        self.az0 = math.pi if config.ROBOT_JUEGA_BLANCAS else 0.0   # vista inicial desde el lado del humano
+        self.az0 = math.pi if config.ROBOT_JUEGA_BLANCAS else 0.0   # al empezar, la vista es desde tu lado
         self.el0 = math.radians(48)
         self.dist0 = 14.0
         self.az, self.el, self.dist = self.az0, self.el0, self.dist0
@@ -86,7 +87,7 @@ class Vista3D:
         cv2.namedWindow(ventana, cv2.WINDOW_AUTOSIZE)
         cv2.setMouseCallback(ventana, self._mouse)
 
-    # ============================================================ interaccion
+    # ============================================================ mouse
     def _mouse(self, evento, x, y, flags, _):
         if evento == cv2.EVENT_LBUTTONDOWN:
             self._arrastre = (x, y)
@@ -102,8 +103,9 @@ class Vista3D:
         elif evento == cv2.EVENT_LBUTTONDBLCLK:
             self.az, self.el, self.dist = self.az0, self.el0, self.dist0
 
-    # ============================================================ camara
+    # ============================================================ cámara
     def _camara(self):
+        # dónde está la cámara virtual y hacia dónde mira
         centro = np.array([4.0, 4.0, 0.0])
         cam = centro + self.dist * np.array([math.cos(self.el) * math.sin(self.az),
                                              -math.cos(self.el) * math.cos(self.az), math.sin(self.el)])
@@ -114,7 +116,7 @@ class Vista3D:
         self._f = self.tam * SS * 1.08
 
     def _proy(self, P):
-        """P (...,3) en coordenadas del tablero (x = columna, y = rango, z arriba) -> (uv int32, z_cam)."""
+        """Proyecta puntos 3D del tablero (x columna, y fila, z arriba) a píxeles de la ventana."""
         P = np.asarray(P, float)
         d = (P - self._cam) @ self._R.T
         z = np.maximum(d[..., 2], 1e-3)
@@ -126,23 +128,24 @@ class Vista3D:
     def _tono(color, k):
         return tuple(int(min(255, ch * k)) for ch in color)
 
-    # ============================================================ mallas
+    # ============================================================ figuras 3D
     @staticmethod
     def _revolucion(cx, cy, perfil, n=SEG):
-        """Quads (M,4,3) de la superficie que genera 'perfil' [(r, z)...] al girar alrededor de (cx, cy)."""
+        """Las caras que salen de girar un perfil (radio, altura) alrededor de (cx, cy), como en un torno."""
         p = np.array(perfil, float)
         ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
         c, s = np.cos(ang), np.sin(ang)
         X = cx + p[:, 0:1] * c
         Y = cy + p[:, 0:1] * s
         Z = np.repeat(p[:, 1:2], n, axis=1)
-        V = np.stack([X, Y, Z], axis=-1)                      # (perfil, angulo, 3)
+        V = np.stack([X, Y, Z], axis=-1)                      # un punto por cada altura y cada ángulo
         k1 = np.roll(np.arange(n), -1)
-        q = np.stack([V[:-1, :], V[:-1, k1], V[1:, k1], V[1:, :]], axis=2)   # (P-1, n, 4, 3)
+        q = np.stack([V[:-1, :], V[:-1, k1], V[1:, k1], V[1:, :]], axis=2)   # cada cara une 4 puntos vecinos
         return q.reshape(-1, 4, 3)
 
     @staticmethod
     def _caja(x0, x1, y0, y1, z0, z1):
+        # las 6 caras de una cajita
         v = np.array([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
                       [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], float)
         caras = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
@@ -150,8 +153,8 @@ class Vista3D:
 
     @staticmethod
     def _extrusion(cx, cy, perfil, ancho, adelante):
-        """Perfil lateral [(a, z)] extruido a lo ancho; 'adelante' = +1 mira hacia +y, -1 hacia -y.
-        Devuelve (quads de los costados (M,4,3), [poligono izquierdo, poligono derecho])."""
+        """Le da grosor a un perfil de lado (para la cabeza del caballo). adelante dice hacia
+        dónde mira (+1 o -1). Regresa las caras del contorno y las dos tapas de los lados."""
         p = np.array(perfil, float)
         if np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]) < 0:
             p = p[::-1]
@@ -163,7 +166,7 @@ class Vista3D:
         return quads, [izq, der]
 
     def _malla_pieza(self, sq, s):
-        """(quads, poligonos sueltos, centro) de la pieza con simbolo s en la casilla sq."""
+        """Todas las caras de la pieza s en la casilla sq."""
         cx, cy = chess.square_file(sq) + 0.5, chess.square_rank(sq) + 0.5
         t = s.lower()
         quads = [self._revolucion(cx, cy, PERFILES[t])]
@@ -175,21 +178,20 @@ class Vista3D:
         elif t == "k":                                          # cruz
             quads.append(self._caja(cx - 0.03, cx + 0.03, cy - 0.03, cy + 0.03, 0.94, 1.14))
             quads.append(self._caja(cx - 0.09, cx + 0.09, cy - 0.03, cy + 0.03, 1.04, 1.09))
-        elif t == "n":                                          # cabeza, mirando al rival
+        elif t == "n":                                          # cabeza, mirando hacia el rival
             q, polys = self._extrusion(cx, cy, CABEZA_N, 0.20, 1 if s.isupper() else -1)
             quads.append(q)
             sueltos += polys
         return np.concatenate(quads), sueltos, np.array([cx, cy, 0.4])
 
     def _caras_pieza(self, sq, s, color):
-        """Caras visibles ya sombreadas, de atras hacia adelante: [(uv, color)]."""
+        """Las caras que se ven, ya con su sombra, ordenadas de atrás hacia adelante."""
         quads, sueltos, centro = self._malla_pieza(sq, s)
         n = np.cross(quads[:, 2] - quads[:, 0], quads[:, 3] - quads[:, 1])
         largo = np.linalg.norm(n, axis=1)
         ok = largo > 1e-9
         quads, n = quads[ok], n[ok] / largo[ok, None]
         cent = quads.mean(axis=1)
-        # caras orientadas hacia afuera del eje de la pieza cuando son laterales (cajas y extrusiones)
         radial = cent - np.array([centro[0], centro[1], 0.0]) * [1, 1, 0] - [0, 0, 0]
         radial[:, 2] = 0
         visibles = np.einsum("ij,ij->i", n, self._cam - cent) > 0
@@ -198,7 +200,7 @@ class Vista3D:
         prof = z.mean(axis=1)
         luz = np.clip(n @ LUZ, 0, 1)
         caras = [(prof[i], uv[i], self._tono(color, 0.42 + 0.58 * luz[i])) for i in range(len(quads))]
-        for poly in sueltos:                                    # costados del caballo (no convexos)
+        for poly in sueltos:                                    # las tapas de la cabeza del caballo
             normal = np.cross(poly[1] - poly[0], poly[2] - poly[0])
             normal /= (np.linalg.norm(normal) + 1e-9)
             if np.dot(normal, self._cam - poly.mean(axis=0)) < 0:
@@ -210,12 +212,14 @@ class Vista3D:
 
     # ============================================================ escena
     def _degradado(self):
+        # el fondo, que va de un color arriba a otro abajo
         h = self.tam * SS
         t = np.linspace(0, 1, h)[:, None, None]
         col = (np.array(FONDO_ARRIBA, float) * (1 - t) + np.array(FONDO_ABAJO, float) * t).astype(np.uint8)
         return np.repeat(col, h, axis=1)
 
     def _tablero(self, img, resaltes):
+        # el tablero con su marco verde, sus casillas y las casillas resaltadas
         m, g = MARCO, GROSOR
         bloque = self._caja(-m, 8 + m, -m, 8 + m, -g, 0.0)
         n = np.cross(bloque[:, 2] - bloque[:, 0], bloque[:, 3] - bloque[:, 1])
@@ -246,6 +250,7 @@ class Vista3D:
                             esc, (225, 240, 220), SS, cv2.LINE_AA)
 
     def _sombras(self, img, piezas):
+        # una sombrita debajo de cada pieza
         capa = img.copy()
         ang = np.linspace(0, 2 * np.pi, 20, endpoint=False)
         dx, dy = -LUZ[0] / LUZ[2] * 0.3, -LUZ[1] / LUZ[2] * 0.3
@@ -257,6 +262,7 @@ class Vista3D:
         cv2.addWeighted(capa, 0.35, img, 0.65, 0, img)
 
     def _flecha(self, img, movida):
+        # la flecha de la última jugada, pintada sobre el tablero
         a = np.array([chess.square_file(movida.from_square) + 0.5, chess.square_rank(movida.from_square) + 0.5])
         b = np.array([chess.square_file(movida.to_square) + 0.5, chess.square_rank(movida.to_square) + 0.5])
         d = b - a
@@ -275,7 +281,7 @@ class Vista3D:
 
     @staticmethod
     def _capturadas(board):
-        """{True: simbolos capturados POR las blancas, False: ... por las negras}."""
+        """Las piezas que ha comido cada bando (True = blancas, False = negras)."""
         cap = {True: [], False: []}
         b = board.root()
         for m in board.move_stack:
@@ -289,14 +295,16 @@ class Vista3D:
             b.push(m)
         return cap
 
-    # ============================================================ render
+    # ============================================================ dibujar
     def _estado(self, juego):
+        # la partida si ya empezó; si no, lo que va votando la visión
         b = juego.board
         if b is not None:
             return b, {sq: p.symbol() for sq, p in b.piece_map().items()}
         return None, juego.votos.ocupadas()
 
     def render(self, juego, mensaje=""):
+        # arma la imagen completa: fondo, tablero, piezas (de atrás hacia adelante) y textos
         self._camara()
         img = self._fondo.copy()
         b, piezas = self._estado(juego)
@@ -363,7 +371,7 @@ class Vista3D:
                     0.4, (140, 140, 140), 1, cv2.LINE_AA)
 
     def mostrar(self, juego, mensaje=""):
-        """Dibuja solo si cambio algo (estado, mensaje o vista); si no, deja la imagen anterior."""
+        """Vuelve a dibujar solo si cambió algo (la partida, el mensaje o la vista)."""
         b, piezas = self._estado(juego)
         clave = (b.fen() if b is not None else tuple(sorted(piezas.items())), mensaje,
                  round(self.az, 3), round(self.el, 3), round(self.dist, 2))

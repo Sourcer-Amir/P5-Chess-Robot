@@ -1,7 +1,6 @@
 """
-p5: la partida. La vision llega ya resuelta del programa compilado de MATLAB (vision_pi.py):
-cada frame trae el simbolo de cada casilla. Aqui se vota la identidad de cada pieza, se reconoce
-la jugada del humano, el motor decide y el robot mueve. Sin logs: los mensajes van a la terminal.
+La partida. La visión ya llega resuelta desde MATLAB: en cada foto viene qué pieza hay en cada
+casilla. Aquí votamos esas piezas, reconocemos tu jugada, Stockfish decide y el robot mueve.
 """
 
 import time
@@ -17,10 +16,11 @@ from vision_pi import Vision
 
 class Votacion:
     """
-    Identidad de cada pieza por votacion en vivo, casilla por casilla.
-    - La primera figura conocida manda hasta que otra la empata o la supera.
-    - Si la casilla queda vacia HUECO frames seguidos (con el marco visible), se olvida:
-      la pieza se movio o la capturaron, y la siguiente que aparezca empieza de cero.
+    Decide qué pieza hay en cada casilla por votación, foto tras foto, para que un error de
+    visión en una sola foto no cambie nada.
+    - La primera pieza que se vio se queda hasta que otra la empata o la supera en votos.
+    - Si una casilla sale vacía 5 fotos seguidas, se olvida (la pieza se movió o se la comieron)
+      y la que llegue después empieza de cero.
     """
     HUECO = 5
 
@@ -45,7 +45,7 @@ class Votacion:
                     del self.votos[sq], self.lider[sq], self.vacias[sq]
 
     def ocupadas(self):
-        """{casilla: simbolo votado}."""
+        """Las casillas ocupadas con la pieza que ganó la votación."""
         return dict(self.lider)
 
 
@@ -54,9 +54,9 @@ class Juego:
         print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
     def __init__(self, con_robot=True, con_motor=True):
-        self.pendiente = None          # jugada del robot que fallo a medias: {move, pasos, hechos}
+        self.pendiente = None          # si el robot falló a medio movimiento, aquí queda qué le faltó
         self.vision = Vision()
-        self.estado_vision = 1          # 0 ok, 1 sin marco, 2 sin pose (del ultimo frame)
+        self.estado_vision = 1          # lo que dijo la visión en la última foto (0 = bien)
         self.robot = None
         self._yaw = -0.7
         if con_robot:
@@ -76,9 +76,9 @@ class Juego:
         self.votos = Votacion()
         self.robot_blancas = config.ROBOT_JUEGA_BLANCAS
 
-    # ------------------------------------------------------------ vision
+    # ------------------------------------------------------------ visión
     def actualizar(self):
-        """Toma el frame nuevo de la vision (si llego uno) y vota cada casilla. Lo llama main."""
+        """Si llegó una foto nueva de la visión, cuenta sus votos. main lo llama todo el tiempo."""
         r = self.vision.leer()
         if r is None:
             return False
@@ -88,6 +88,7 @@ class Juego:
         return True
 
     def _observar(self):
+        # una lectura confiable para reconocer tu jugada (votando varias fotos)
         obs = self.vision.leer_estable(config.CAM_FRAMES_MEDIANA)
         if obs is None:
             raise RuntimeError("La vision no ve el marco verde (o no esta mandando datos)")
@@ -96,8 +97,8 @@ class Juego:
     # ------------------------------------------------------------ partida
     def iniciar(self):
         """
-        Arma la partida con la identidad votada de cada pieza y el ROBOT mueve primero.
-        Se niega a jugar si la posicion no es valida (p. ej. dos reyes del mismo color).
+        Empieza la partida con las piezas que se ven y el robot hace la primera jugada.
+        Si la posición no es válida (por ejemplo, dos reyes del mismo color), no juega.
         """
         ocupadas = self.votos.ocupadas()
         if not ocupadas:
@@ -135,8 +136,8 @@ class Juego:
         return self._aplicar(m)
 
     def turno(self):
-        """Reconoce la jugada del humano y, si es legal y la partida sigue, el robot contesta.
-        Si el robot tiene una jugada pendiente (fallo a medias), primero la reintenta."""
+        """Reconoce tu jugada y, si la partida sigue, el robot contesta. Si el robot se había
+        quedado a medias, primero termina lo suyo."""
         if self.pendiente is not None or (self.board is not None and self.board.turn == self.robot_blancas):
             self.log("Turno: el robot tiene una jugada pendiente; se reintenta antes de leer al humano")
             r = self.jugada_robot()
@@ -148,9 +149,9 @@ class Juego:
         return {"humano": h, "robot": r, **self.estado()}
 
     def jugada_robot(self):
-        """Decide y ejecuta la jugada del robot. Si un paso falla (p. ej. choque), la jugada queda
-        PENDIENTE: el siguiente llamado continua desde el paso que fallo, o se termina a mano
-        con completar_a_mano(). El tablero interno solo se actualiza cuando todos los pasos salieron."""
+        """Stockfish elige la jugada y el robot la hace. Si un movimiento falla (por ejemplo, un
+        choque), la jugada queda pendiente: la próxima vez sigue desde donde se quedó, o la
+        terminas tú a mano con completar_a_mano(). El tablero solo se actualiza al terminar."""
         self._requiere_partida()
         if self.pendiente is not None:
             m, pasos, inicio = self.pendiente["move"], self.pendiente["pasos"], self.pendiente["hechos"]
@@ -188,7 +189,7 @@ class Juego:
         return r
 
     def completar_a_mano(self):
-        """El humano termino a mano la jugada pendiente del robot (deja las piezas como deben quedar)."""
+        """Acomodaste a mano la jugada que el robot no terminó: la damos por hecha."""
         if self.pendiente is None:
             return {"ok": False, "error": "sin_pendiente"}
         m = self.pendiente["move"]
@@ -199,6 +200,7 @@ class Juego:
         return r
 
     def estado(self):
+        # cómo va la partida (posición, turno, jaque, si ya terminó)
         if self.board is None:
             return {"ok": True, "iniciada": False}
         b = self.board
@@ -211,7 +213,7 @@ class Juego:
 
     @staticmethod
     def _explicar_status(board):
-        """Traduce los codigos de chess.Board.status() a texto."""
+        """Explica en palabras por qué la posición no es válida."""
         st = board.status()
         textos = [(chess.STATUS_NO_WHITE_KING, "falta el rey blanco"),
                   (chess.STATUS_NO_BLACK_KING, "falta el rey negro"),
@@ -226,6 +228,7 @@ class Juego:
         return salida or [f"codigo {int(st)}"]
 
     def _mensaje_fin(self):
+        # el mensaje cuando se acaba la partida
         b = self.board
         if b.is_checkmate():
             gana_robot = (not b.turn) == self.robot_blancas   # gana quien acaba de mover
@@ -238,7 +241,7 @@ class Juego:
         return f"Tablas por {motivos.get(t.termination, str(t.termination))}."
 
     def cerrar(self):
-        """Cierra todo aunque alguna parte falle (p. ej. Stockfish ya muerto tras Ctrl+C)."""
+        """Cierra Stockfish y el robot, aunque alguno ya se haya cerrado solo (por ejemplo, con Ctrl+C)."""
         for nombre, fn in (("motor", self.motor.cerrar if self.motor else None),
                            ("robot", self.robot.desconectar if self.robot else None)):
             if fn is None:
@@ -254,6 +257,7 @@ class Juego:
             raise RuntimeError("Primero llama a iniciar()")
 
     def _aplicar(self, m):
+        # mete la jugada al tablero y avisa si se acabó la partida
         tipo = tipo_jugada(self.board, m)
         self.board.push(m)
         if self.board.is_game_over():
@@ -261,11 +265,11 @@ class Juego:
         return {"ok": True, "uci": m.uci(), "tipo": tipo, **self.estado()}
 
     def _pose(self, lugar, simbolo):
-        """Pose [mm, grados] de una casilla, del cementerio o del banco, con el ajuste de Z de la pieza."""
+        """A dónde mandar el brazo para una casilla, el cementerio o el banco (mm y grados)."""
         if lugar == CEMENTERIO:
             if not config.CEMENTERIO_POSES:
                 raise RuntimeError("CEMENTERIO_POSES esta vacio en config.py")
-            # si hay menos lugares que capturas, se reutiliza el ultimo (p. ej. una sola caja)
+            # si hay menos lugares que piezas comidas, se repite el último
             pose = list(config.CEMENTERIO_POSES[min(self.i_cementerio, len(config.CEMENTERIO_POSES) - 1)])
         elif lugar.startswith("BANCO:"):
             s = lugar.split(":")[1]
@@ -275,12 +279,12 @@ class Juego:
             px, py = self.robot.casillero_a_pixel(fila, col, config.LADO)
             pose = self.robot.pixel_a_pose(px, py)
         pose[2] += config.DZ_POR_PIEZA.get(simbolo.lower(), 0.0)
-        # Gripper siempre perpendicular al tablero para tomar y sobre todo para dejar (inclinado, la
-        # pieza cae corrida): roll 180, pitch 0 y el yaw de la calibracion.
+        # La pinza siempre derecha, apuntando hacia abajo: si va inclinada, la pieza cae corrida.
         pose[3:6] = [180.0, 0.0, self._yaw]
         return pose
 
     def _ejecutar_paso(self, ori, des):
+        # un movimiento del brazo: tomar en ori y soltar en des
         if ori.startswith("BANCO:"):
             simbolo = ori.split(":")[1]
         else:

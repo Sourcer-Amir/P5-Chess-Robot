@@ -1,4 +1,4 @@
-"""Wrapper de Stockfish (UCI). En la Pi: sudo apt install stockfish."""
+"""Stockfish, el motor que decide las jugadas del robot. En la Pi: sudo apt install stockfish."""
 
 import chess
 import chess.engine
@@ -10,7 +10,7 @@ class Motor:
         self.eng = chess.engine.SimpleEngine.popen_uci(ruta)
 
     def mejor_jugada(self, board):
-        """Devuelve la jugada en UCI. El tablero debe ser valido (un rey por bando)."""
+        """La mejor jugada que encuentra en el tiempo dado, en texto UCI (por ejemplo "e2e4")."""
         return self.eng.play(board, chess.engine.Limit(time=self.tiempo)).move.uci()
 
     def cerrar(self):

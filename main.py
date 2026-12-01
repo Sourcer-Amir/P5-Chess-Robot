@@ -1,12 +1,11 @@
 """
-p5: partida contra el robot. La vision la hace el programa compilado de MATLAB (y muestra su
-propia ventana en la Pi); aqui solo se juega. Uso:  ./correr.sh [--sin-robot] [--sin-motor]
-Teclas, con la ventana "Tablero 3D" seleccionada (arrastra con el mouse para girarla):
-  i      : iniciar con las piezas votadas (si la posicion no es valida, no juega).
-           El robot hace la primera jugada.
-  ENTER  : tu turno. Haz tu jugada y presiona ENTER: se reconoce y el robot contesta.
-           Si el robot fallo (choque), ENTER reintenta su jugada desde el paso que fallo.
-  c      : terminar A MANO la jugada pendiente del robot (despues de acomodar tu las piezas).
+Partida de ajedrez contra el robot. La visión la hace el programa de MATLAB (con su propia
+ventana); aquí se juega. Se arranca con:  ./correr.sh [--sin-robot] [--sin-motor]
+Teclas, con la ventana "Tablero 3D" seleccionada (con el mouse la puedes girar):
+  i      : empezar con las piezas que se ven. El robot hace la primera jugada.
+  ENTER  : haz tu jugada y presiona ENTER: la reconozco y el robot contesta.
+           Si el robot falló a medio movimiento, ENTER lo vuelve a intentar.
+  c      : si el robot falló, acomoda tú las piezas y presiona c para darla por hecha.
   q      : salir
 """
 
@@ -20,7 +19,7 @@ from vista3d import Vista3D
 
 
 def mostrar_jugada(quien, r):
-    """Texto de una jugada (o de por que no se pudo) para la terminal y la ventana 3D."""
+    """El texto de una jugada (o de por qué no se pudo) para la terminal y la ventana 3D."""
     errores = {
         "sin_cambio": "No veo ningun cambio. Haz tu jugada y vuelve a presionar ENTER.",
         "no_coincide": "Lo que veo no coincide con ninguna jugada legal. Revisa las piezas y presiona ENTER.",
@@ -47,10 +46,10 @@ def main():
     mensaje, fin = "", None
     try:
         while fin is None:
-            juego.actualizar()
+            juego.actualizar()                      # lee la visión y actualiza los votos
             aviso = {1: "  [vision: SIN MARCO]", 2: "  [vision: sin pose]"}.get(juego.estado_vision, "")
             vista.mostrar(juego, mensaje + aviso)
-            tecla = cv2.waitKey(30) & 0xFF
+            tecla = cv2.waitKey(30) & 0xFF          # la tecla se lee en la ventana 3D
             if tecla == ord("q"):
                 break
             try:
@@ -66,7 +65,7 @@ def main():
                     else:
                         mensaje = r.get("mensaje", str(r))
                         print(mensaje)
-                elif tecla in (10, 13):
+                elif tecla in (10, 13):             # ENTER
                     if juego.board is None:
                         print("Primero inicia la partida con i.")
                         continue
