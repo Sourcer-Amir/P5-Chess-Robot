@@ -63,7 +63,8 @@ if hay_prev && max(abs(esq(:) - esq_prev(:))) < 40
     esq = (1 - cfg.alfa) * esq_prev + cfg.alfa * esq;
 end
 esq_prev = esq; hay_prev = true;
-M = ocv.transformacion_perspectiva(esq, [0, 0; lado - 1, 0; lado - 1, lado - 1; 0, lado - 1]);
+tf = fitgeotform2d(esq, [0, 0; lado - 1, 0; lado - 1, lado - 1; 0, lado - 1], 'projective');
+M = tf.A / tf.A(3, 3);
 out.M = M;
 [R, t, ok] = marco.pose(marco.esquinas(M, lado), cfg.lado_marco_mm, K);
 if ~ok, out.estado = 2; return; end

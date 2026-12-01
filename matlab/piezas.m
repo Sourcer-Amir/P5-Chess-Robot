@@ -34,16 +34,16 @@ methods (Static)
         azul(grande(La + 1)) = false;
     end
     mask = mask | azul;
-    mask = piezas.rellenar_huecos(mask);
+    mask = imfill(mask, 4, 'holes');
     [L, nf, xs, ys, mp] = ocv.contornos(mask);
     borrar = false(nf + 1, 1);
     for k = 1:nf
         P = ocv.trazar_contorno(mp, xs(k) + 1, ys(k) + 1, false, true);
-        if ocv.area(P) < 200, borrar(k + 1) = true; end
+        if polyarea(P(:, 1), P(:, 2)) < 200, borrar(k + 1) = true; end
     end
     mask(borrar(L + 1)) = false;
     elipse = logical([0 0 1 0 0; 1 1 1 1 1; 1 1 1 1 1; 1 1 1 1 1; 0 0 1 0 0]);  % MORPH_ELLIPSE 5x5
-    mask = ocv.morf(ocv.morf(mask, elipse, true), elipse, false);
+    mask = imopen(mask, elipse);
     mask = piezas.separar_pegadas(mask, ch, cw);
 
     [L, nf, xs, ys, mp] = ocv.contornos(mask);
@@ -64,13 +64,13 @@ methods (Static)
     for k = 1:nf
         if n >= MAXP, break; end
         P = ocv.trazar_contorno(mp, xs(k) + 1, ys(k) + 1, false, false);
-        area = ocv.area(P); per = ocv.perimetro(P);
+        area = polyarea(P(:, 1), P(:, 2)); per = ocv.perimetro(P);
         if area == 0 || per == 0, continue; end
         % Una pieza mide hasta ~6400 px2 (peones de 23 mm) y una casilla ~10000: una mancha mas grande que 0.8 casillas
         % no es pieza (p. ej. casillas negras que con la luz cambiante salen azuladas).
         if area > 0.8 * ch * cw, continue; end
         y1 = by1(k); y2 = by2(k); x1 = bx1(k); x2 = bx2(k);      % recorte de la figura
-        dentro = piezas.rellenar_huecos(L(y1:y2, x1:x2) == k);       % como drawContours relleno
+        dentro = imfill(L(y1:y2, x1:x2) == k, 4, 'holes');           % la figura con sus huecos
         med = zeros(1, 3);
         for c = 1:3
             canal = plano(y1:y2, x1:x2, c);
@@ -163,27 +163,19 @@ methods (Static)
     end
     end
 
-    function m = rellenar_huecos(m)
-    % Rellena los huecos de una mascara (fondo 4-conexo que no toca el borde), como dibujar
-    % rellenos los contornos hijos de cv2.findContours(RETR_CCOMP).
-    [L, n] = bwlabel(~m, 4);
-    borde = false(n + 1, 1);
-    borde(L(1, :) + 1) = true; borde(L(end, :) + 1) = true;
-    borde(L(:, 1) + 1) = true; borde(L(:, end) + 1) = true;
-    hueco = ~borde(L + 1);
-    m = m | (hueco & L > 0);
-    end
 
     function r = rasgos(P, u)
     % Medidas de forma de un contorno.
     %   relleno   = area / rectangulo minimo      solidez = area / envolvente convexa
     %   vertices  = lados de approxPolyDP (eps_vertices)
     %   entrantes = defectos de convexidad mas profundos que profundidad_entrante * lado mayor
-    area = ocv.area(P);
+    area = polyarea(P(:, 1), P(:, 2));
     per = ocv.perimetro(P);
-    idx = ocv.envolvente(P);             % una sola vez: la usan el rectangulo y la solidez
+    % envolvente convexa: indices de sus vertices en el orden del contorno (sin repetidos), una
+    % sola vez: la usan el rectangulo minimo, la solidez y los defectos
+    idx = unique(convhull(P(:, 1), P(:, 2)));
     [w, h] = ocv.rect_minimo(P, idx);
-    hull = ocv.area(P(idx, :));
+    hull = polyarea(P(idx, 1), P(idx, 2));
     prof = ocv.defectos(P, idx);
     r.area = area;
     r.relleno = 0; if w * h > 0, r.relleno = area / (w * h); end

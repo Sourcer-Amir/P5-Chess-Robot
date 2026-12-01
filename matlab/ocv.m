@@ -1,6 +1,11 @@
 classdef ocv
-% Traducciones de OpenCV (como cv2.*): color, mascaras, morfologia, contornos, geometria de
-% contornos, perspectiva y distorsion. Uso: ocv.area(P), ocv.envolvente(P), ...
+% Traducciones de OpenCV que MATLAB no trae (o no da igual): color HSV con las tablas enteras,
+% mascaras, contornos, simplificacion de poligonos, perimetro, centroide, defectos de
+% convexidad, rectangulo minimo y el warp con distorsion. Uso: ocv.perimetro(P), ...
+% Dos tienen nativa en MATLAB pero se quedan propias porque son mas rapidas con el mismo
+% resultado: ocv.cierre (imclose: +260 ms por frame) y ocv.sin_distorsion (undistortPoints:
+% +140 ms). La apertura, el relleno de huecos, el area, la envolvente y la homografia usan
+% imopen, imfill, polyarea, convhull y fitgeotform2d.
 methods (Static)
     function out = hsv(rgb)
     % Igual que cv2.cvtColor(img, cv2.COLOR_RGB2HSV) para uint8 (H 0-179, S y V 0-255).
@@ -77,56 +82,35 @@ methods (Static)
     m(idx(ok)) = true;
     end
 
-    function m = morf(m, se, erosionar)
-    % Dilatacion (erosionar = false) o erosion (true) binaria, como cv2.dilate / cv2.erode
-    % (ancla al centro). Fuera de la imagen: 0 al dilatar, 1 al erosionar (igual que OpenCV).
-    % Elemento rectangular lleno: por filas y columnas con sumas acumuladas (4 pasadas).
-    [kh, kw] = size(se);
-    if all(se(:))
-        m = ocv.caja_columnas(ocv.caja_filas(m, kh, erosionar), kw, erosionar);
-        return;
-    end
-    ay = floor(kh / 2); ax = floor(kw / 2);
-    [H, W] = size(m);
-    P = false(H + kh - 1, W + kw - 1);
-    if erosionar, P(:) = true; end
-    P(ay + 1:ay + H, ax + 1:ax + W) = m;
-    out = false(H, W);
-    if erosionar, out(:) = true; end
-    for dy = 1:kh
-        for dx = 1:kw
-            if ~se(dy, dx), continue; end
-            if erosionar
-                out = out & P(dy:dy + H - 1, dx:dx + W - 1);
-            else
-                out = out | P(kh - dy + 1:kh - dy + H, kw - dx + 1:kw - dx + W);
-            end
-        end
-    end
-    m = out;
+
+
+
+    function m = cierre(m, k)
+    % Cierre binario con un cuadrado k x k (como cv2.morphologyEx MORPH_CLOSE): dilatar y luego
+    % erosionar. Fuera de la imagen: 0 al dilatar, 1 al erosionar (igual que OpenCV e imclose).
+    % Mismo resultado que imclose(m, true(k)), pero con sumas acumuladas por filas y columnas:
+    % imclose revisa los k*k vecinos de cada pixel (en la laptop costaba +260 ms por frame).
+    m = ocv.caja(ocv.caja(m, k, false, 1), k, false, 2);
+    m = ocv.caja(ocv.caja(m, k, true, 1), k, true, 2);
     end
 
-    function out = caja_filas(m, k, erosionar)
-    % Ventana vertical de largo k (ancla floor(k/2)), con sumas acumuladas.
+    function out = caja(m, k, erosionar, dim)
+    % Ventana de largo k (ancla floor(k/2)) por columnas (dim 1) o por filas (dim 2).
     a = floor(k / 2);
     [H, W] = size(m);
-    P = false(H + k - 1, W);
-    if erosionar, P(:) = true; end
-    P(a + 1:a + H, :) = m;
-    c = [zeros(1, W, 'single'); cumsum(single(P), 1)];
-    n = c(k + 1:k + H, :) - c(1:H, :);                  % pixeles encendidos en la ventana
-    if erosionar, out = n == k; else, out = n > 0; end
+    if dim == 1
+        P = false(H + k - 1, W);
+        if erosionar, P(:) = true; end
+        P(a + 1:a + H, :) = m;
+        c = [zeros(1, W, 'single'); cumsum(single(P), 1)];
+        n = c(k + 1:k + H, :) - c(1:H, :);              % pixeles encendidos en la ventana
+    else
+        P = false(H, W + k - 1);
+        if erosionar, P(:) = true; end
+        P(:, a + 1:a + W) = m;
+        c = [zeros(H, 1, 'single'), cumsum(single(P), 2)];
+        n = c(:, k + 1:k + W) - c(:, 1:W);
     end
-
-    function out = caja_columnas(m, k, erosionar)
-    % Ventana horizontal de largo k (ancla floor(k/2)), con sumas acumuladas.
-    a = floor(k / 2);
-    [H, W] = size(m);
-    P = false(H, W + k - 1);
-    if erosionar, P(:) = true; end
-    P(:, a + 1:a + W) = m;
-    c = [zeros(H, 1, 'single'), cumsum(single(P), 2)];
-    n = c(:, k + 1:k + W) - c(:, 1:W);
     if erosionar, out = n == k; else, out = n > 0; end
     end
 
@@ -303,12 +287,6 @@ methods (Static)
     Q = dst(1:nc, :);
     end
 
-    function a = area(P)
-    % cv2.contourArea: area del poligono (formula del cordon), sin signo.
-    if size(P, 1) < 3, a = 0; return; end
-    x = P(:, 1); y = P(:, 2);
-    a = abs(sum(x .* y([2:end, 1]) - x([2:end, 1]) .* y)) / 2;
-    end
 
     function p = perimetro(P)
     % cv2.arcLength(P, True): perimetro del poligono cerrado.
@@ -327,34 +305,6 @@ methods (Static)
     cy = sum((y + yn) .* c) / (6 * a);
     end
 
-    function idx = envolvente(P)
-    % Indices (en P, desde 1) de los vertices de la envolvente convexa, en el orden del
-    % contorno. Equivale a cv2.convexHull(P, returnPoints=False) sin puntos colineales.
-    % (Cadena monotona de Andrew.)
-    n = size(P, 1);
-    if n < 3, idx = (1:n)'; return; end
-    [~, ord] = sortrows([P, (1:n)']);
-    pila = zeros(2 * n, 1); k = 0;
-    for pasada = 1:2                       % 1: mitad inferior, 2: mitad superior
-        base = k;
-        for t = 1:n
-            if pasada == 1, i = ord(t); else, i = ord(n - t + 1); end
-            while k >= base + 2
-                o = pila(k - 1); a = pila(k);         % giro (o, a, i) en linea: sin llamadas
-                if (P(a, 1) - P(o, 1)) * (P(i, 2) - P(o, 2)) - (P(a, 2) - P(o, 2)) * (P(i, 1) - P(o, 1)) > 0
-                    break;
-                end
-                k = k - 1;
-            end
-            k = k + 1; pila(k) = i;
-        end
-        k = k - 1;                         % el ultimo se repite como primero de la otra mitad
-    end
-    idx = sort(pila(1:k));
-    if numel(idx) > 1                      % sin repetidos (contornos con puntos duplicados)
-        idx = idx([true; diff(idx) ~= 0]);
-    end
-    end
 
     function prof = defectos(P, idx)
     % Profundidad (px) de cada defecto de convexidad, como cv2.convexityDefects (columna 3 / 256).
@@ -382,7 +332,7 @@ methods (Static)
     % Lados (w, h) del rectangulo de area minima, como cv2.minAreaRect(P)[1].
     % El rectangulo minimo siempre tiene un lado sobre una arista de la envolvente
     % (rotating calipers, imgproc/src/rotcalipers.cpp): se prueba cada arista.
-    % idx: vertices de la envolvente (ocv.envolvente(P)); rasgos_forma ya los tiene.
+    % idx: vertices de la envolvente (convhull, en orden del contorno); piezas.rasgos ya los tiene.
     Q = P(idx, :);
     n = size(Q, 1);
     if n == 1, w = 0; h = 0; return; end
@@ -398,18 +348,6 @@ methods (Static)
     end
     end
 
-    function M = transformacion_perspectiva(src, dst)
-    % cv2.getPerspectiveTransform: homografia 3x3 que lleva 4 puntos src a 4 puntos dst (filas [x y]).
-    A = zeros(8); b = zeros(8, 1);
-    for i = 1:4
-        x = src(i, 1); y = src(i, 2); u = dst(i, 1); v = dst(i, 2);
-        A(i, :)     = [x, y, 1, 0, 0, 0, -x * u, -y * u];
-        A(i + 4, :) = [0, 0, 0, x, y, 1, -x * v, -y * v];
-        b(i) = u; b(i + 4) = v;
-    end
-    m = A \ b;
-    M = [m(1:3)'; m(4:6)'; m(7:8)', 1];
-    end
 
     function out = warp_perspectiva(img, M, lado, K, dist)
     % cv2.warpPerspective(img, M, (lado, lado)) con interpolacion bilineal y borde negro.
@@ -433,6 +371,7 @@ methods (Static)
         out(:, :, c) = uint8(interp2(single(img(:, :, c)), x, y, 'linear', 0));
     end
     end
+
 
     function q = sin_distorsion(p, K, dist)
     % Como cv2.undistortPoints(p, K, dist, P=K): de pixeles de la imagen cruda (con distorsion)

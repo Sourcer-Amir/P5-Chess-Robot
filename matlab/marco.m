@@ -13,8 +13,7 @@ methods (Static)
     % en la imagen completa; los contornos se pasan a coordenadas completas antes de todo lo demas.
     % encontrado = false si no hay marco (M = eye(3) en ese caso).
     mask = ocv.en_rango(rgb, verde_bajo, verde_alto);
-    k13 = true(13);           % MORPH_CLOSE 7x7 con iterations=2 = 13x13 (OpenCV agranda el rectangulo)
-    mask = ocv.morf(ocv.morf(mask, k13, false), k13, true);
+    mask = ocv.cierre(mask, 13);      % cierre 13x13: une la cinta verde aunque tenga huecos
     M = eye(3); encontrado = false;
 
     % Un cuadrilatero de area > 10000 necesita miles de pixeles: los huecos chicos se saltan.
@@ -35,7 +34,7 @@ methods (Static)
         P = ocv.sin_distorsion(P, K, dist);           % el contorno, a la imagen corregida
         ap = ocv.aprox_poligono(P, 0.05 * ocv.perimetro(P));
         if size(ap, 1) ~= 4, continue; end
-        a = ocv.area(ap);
+        a = polyarea(ap(:, 1), ap(:, 2));
         if a > 10000 && a > a_max, pts = ap(1:4, :); a_max = a; end   % tamano fijo 4x2
     end
     if a_max < 0, return; end
@@ -43,7 +42,7 @@ methods (Static)
     [~, i0] = min(suma); [~, i2] = max(suma); [~, i1] = min(dif); [~, i3] = max(dif);
     src = pts([i0, i1, i2, i3], :);
     dst = [0, 0; lado - 1, 0; lado - 1, lado - 1; 0, lado - 1];
-    M = ocv.transformacion_perspectiva(src, dst);
+    tf = fitgeotform2d(src, dst, 'projective'); M = tf.A / tf.A(3, 3);
     encontrado = true;
     end
 
@@ -78,7 +77,7 @@ methods (Static)
     obj = [0, 0; lado_mm, 0; lado_mm, lado_mm; 0, lado_mm];
     xn = (K \ [esq, ones(4, 1)]')';
     xn = xn(:, 1:2) ./ xn(:, 3);
-    Hn = ocv.transformacion_perspectiva(obj, xn);
+    tf = fitgeotform2d(obj, xn, 'projective'); Hn = tf.A / tf.A(3, 3);
     lam = 2 / (norm(Hn(:, 1)) + norm(Hn(:, 2)));
     if Hn(3, 3) * lam < 0, lam = -lam; end
     r1 = Hn(:, 1) * lam; r2 = Hn(:, 2) * lam;
