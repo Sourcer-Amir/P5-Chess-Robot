@@ -1,18 +1,16 @@
 function out = procesar_frame(rgb, K, cfg)
-% Toda la vision de un frame:
-%   1. marco verde -> homografia M (buscando primero en la ventana del frame anterior), suavizada
-%   2. pose de la camara (altura) y plano rectificado 800x800 a la altura de la base de las piezas
-%   3. si el tablero no cambio, se repiten las piezas; si cambio, piezas.analizar
-% La imagen NO se corrige completa: el marco se busca en la cruda y solo sus contornos se
-% corrigen; el plano rectificado se muestrea directo de la cruda (ocv.warp_perspectiva).
-% Entradas
-%   rgb : frame RGB uint8 del ojo izquierdo, tal cual sale de la camara.
-%   K   : 3x3 de la ZED.   cfg : parametros_pi (lado, lado_marco_mm, altura_cara_mm, verde_bajo,
-%   verde_alto, dist, alfa, reiniciar = olvidar ventana, suavizado y reuso, umbrales).
-% Salida (struct de tamano fijo, compatible con MATLAB Coder)
-%   estado : 0 ok, 1 sin marco, 2 fallo la pose      marco: true si se encontro el marco verde
-%   M, plano, altura_mm, y las piezas: n, datos (fila col forma cx cy color), cont_xy, cont_ini,
-%   cont_n (contorno de la pieza k = cont_xy(cont_ini(k) : cont_ini(k)+cont_n(k)-1, :)).
+% Toda la visión de una foto, en tres pasos:
+%   1. Encontrar el marco verde (primero cerca de donde estaba en la foto anterior).
+%   2. Calcular desde dónde lo ve la cámara y enderezar el tablero a 800x800, visto desde arriba.
+%   3. Si el tablero no cambió, repetir las piezas de antes; si cambió, analizarlas otra vez.
+% Entradas:
+%   rgb: la foto del ojo izquierdo de la ZED, tal cual.   K: los datos del lente.
+%   cfg: los parámetros de parametros_pi. Con cfg.reiniciar = true se olvida todo lo anterior.
+% Salida:
+%   estado: 0 bien, 1 no se ve el marco, 2 no se pudo calcular la pose.
+%   También el tablero enderezado (plano), la altura de la cámara y las piezas
+%   (n, datos y sus contornos, igual que piezas.analizar).
+% Lo que recordamos de una foto a la siguiente.
 persistent esq_prev hay_prev caja hay_caja ref caja_ref hay_ref reusos n_p datos_p xy_p ini_p num_p
 MAXP = 32;
 coder.varsize('ref', [Inf, Inf, 3], [1, 1, 0]);
@@ -26,8 +24,8 @@ if isempty(hay_prev) || cfg.reiniciar
 end
 lado = cfg.lado;
 dist = cfg.dist;
-% Ventana: el marco se busca primero solo alrededor de donde estaba en el frame anterior
-% (VENTANA = fraccion de la imagen; el marco ocupa ~13 %). Si ahi no aparece, en toda la imagen.
+% Para ir más rápido buscamos el marco solo en un recorte alrededor de donde estaba antes
+% (el 23 % de la foto; el marco ocupa ~13 %). Si ahí no aparece, lo buscamos en toda la foto.
 VENTANA = 0.23;
 [Himg, Wimg, ~] = size(rgb);
 M = eye(3); encontrado = false;
@@ -40,8 +38,8 @@ if ~encontrado
     [M, encontrado] = marco.homografia(rgb, lado, cfg.verde_bajo, cfg.verde_alto, K, dist, [0, 0]);
 end
 if encontrado
-    % caja del borde interno del marco (esquinas de M) agrandada hasta VENTANA de la imagen,
-    % con al menos 60 px de margen (ancho de la cinta verde + el cierre 13x13)
+    % El recorte para la siguiente foto: el tablero más un margen igual por los 4 lados, para
+    % que sume el 23 % de la foto (y nunca menos de 60 px, para que quepa la cinta verde).
     e = marco.esquinas(M, lado);
     bx1 = min(e(:, 1)); bx2 = max(e(:, 1)); by1 = min(e(:, 2)); by2 = max(e(:, 2));
     s = (bx2 - bx1) + (by2 - by1);
@@ -52,12 +50,14 @@ if encontrado
 else
     hay_caja = false;
 end
+% La salida siempre tiene la misma forma (MATLAB Coder lo necesita); empieza como "sin marco".
 out = struct('estado', 1, 'marco', encontrado, 'M', M, 'plano', zeros(lado, lado, 3, 'uint8'), ...
              'altura_mm', 0, 'n', 0, 'datos', zeros(MAXP, 6), ...
              'cont_xy', zeros(0, 2), 'cont_ini', zeros(MAXP, 1), 'cont_n', zeros(MAXP, 1));
 coder.varsize('out.cont_xy', [Inf, 2], [1, 0]);
 if ~encontrado, return; end
-% suavizado de las esquinas entre frames (si no saltaron mas de 40 px: el tablero se movio)
+% Suavizamos las esquinas para que no tiemblen de una foto a otra. Si saltaron más de 40 px es
+% que movieron el tablero, y ahí sí usamos las nuevas tal cual.
 esq = marco.esquinas(M, lado);
 if hay_prev && max(abs(esq(:) - esq_prev(:))) < 40
     esq = (1 - cfg.alfa) * esq_prev + cfg.alfa * esq;
@@ -66,17 +66,16 @@ esq_prev = esq; hay_prev = true;
 tf = fitgeotform2d(esq, [0, 0; lado - 1, 0; lado - 1, lado - 1; 0, lado - 1], 'projective');
 M = tf.A / tf.A(3, 3);
 out.M = M;
+% La pose de la cámara, el tablero enderezado y la altura.
 [R, t, ok] = marco.pose(marco.esquinas(M, lado), cfg.lado_marco_mm, K);
 if ~ok, out.estado = 2; return; end
 Mh = marco.homografia_a_altura(R, t, K, cfg.lado_marco_mm, cfg.altura_cara_mm, lado);
 out.plano = ocv.warp_perspectiva(rgb, Mh, lado, K, dist);
 out.altura_mm = marco.centro_camara(R, t);
-% Reusar: se compara la imagen CRUDA solo dentro del tablero (caja del borde interno del marco
-% del ultimo frame analizado, 10 px hacia adentro), en bloques de 8x8 px, contra la de ese frame
-% (no la del anterior: un cambio lento tambien se acumula). La camara esta fija, asi que el temblor
-% de la homografia no cuenta, ni las manchas de luz fuera del tablero. Sin cambio = menos de 3
-% bloques con diferencia > 40 en algun canal (una pieza tapa ~16 bloques; el ruido de la camara
-% mueve un bloque < 5). Maximo 10 repeticiones seguidas.
+% ¿Cambió algo en el tablero? Comparamos solo la parte de adentro del tablero contra la última
+% foto que sí analizamos, en cuadritos de 8x8 px. Si menos de 3 cuadritos cambiaron mucho (una
+% pieza ocupa unos 16), no hubo cambio y repetimos las piezas de antes. Afuera del tablero no
+% miramos porque ahí la luz cambia todo el tiempo. Cada 10 repeticiones analizamos de todos modos.
 iguales = false;
 if hay_ref && reusos < 10
     peq = bloques8(rgb(caja_ref(2):caja_ref(4), caja_ref(1):caja_ref(3), :));
@@ -104,7 +103,7 @@ out.estado = 0;
 end
 
 function q = bloques8(im)
-% Promedio de cada bloque de 8x8 px por canal (single): una version chica de la imagen.
+% Una versión chiquita de la imagen: el promedio de cada cuadrito de 8x8 píxeles.
 nf = floor(size(im, 1) / 8); nc = floor(size(im, 2) / 8);
 s = reshape(single(im(1:nf * 8, 1:nc * 8, :)), 8, nf, 8, nc, 3);
 q = reshape(sum(sum(s, 1), 3), nf, nc, 3) / 64;

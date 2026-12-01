@@ -1,24 +1,22 @@
 classdef ocv
-% Traducciones de OpenCV que MATLAB no trae (o no da igual): color HSV con las tablas enteras,
-% mascaras, contornos, simplificacion de poligonos, perimetro, centroide, defectos de
-% convexidad, rectangulo minimo y el warp con distorsion. Uso: ocv.perimetro(P), ...
-% Dos tienen nativa en MATLAB pero se quedan propias porque son mas rapidas con el mismo
-% resultado: ocv.cierre (imclose: +260 ms por frame) y ocv.sin_distorsion (undistortPoints:
-% +140 ms). La apertura, el relleno de huecos, el area, la envolvente y la homografia usan
-% imopen, imfill, polyarea, convhull y fitgeotform2d.
+% Funciones que escribimos nosotros porque MATLAB no las trae, o no dan el mismo resultado que
+% OpenCV (con el que se calibraron los umbrales): color HSV, máscaras de color, contornos,
+% simplificar polígonos, perímetro, centro, muescas, rectángulo mínimo y enderezar la imagen.
+% Dos sí existen en MATLAB (imclose y undistortPoints), pero las nuestras dan lo mismo y son
+% bastante más rápidas, así que nos quedamos con ellas.
+% Se usa así: ocv.perimetro(P), ocv.cierre(mask, 13), ...
 methods (Static)
     function out = hsv(rgb)
-    % Igual que cv2.cvtColor(img, cv2.COLOR_RGB2HSV) para uint8 (H 0-179, S y V 0-255).
-    % Traduccion de las tablas enteras de OpenCV (imgproc/src/color_hsv.simd.hpp): los rangos HSV
-    % de parametros_pi.m y de piezas.analizar son los mismos que con OpenCV.
+    % Pasa una imagen RGB a HSV igual que OpenCV (H de 0 a 179, S y V de 0 a 255). Usamos sus
+    % mismas tablas de enteros para que los rangos de color que calibramos sigan sirviendo.
     r = int32(rgb(:,:,1)); g = int32(rgb(:,:,2)); b = int32(rgb(:,:,3));
     v = max(max(r, g), b);
     d = v - min(min(r, g), b);
     i = 1:255;
-    sdiv = [0, round(255 * 4096 ./ i)];          % sdiv_table
-    hdiv = [0, round(180 * 4096 ./ (6 * i))];    % hdiv_table180
+    sdiv = [0, round(255 * 4096 ./ i)];          % tabla para la saturación
+    hdiv = [0, round(180 * 4096 ./ (6 * i))];    % tabla para el tono
     s = floor((double(d) .* sdiv(double(v) + 1) + 2048) / 4096);
-    h = double(r - g + 4 * d);                   % caso: maximo en azul
+    h = double(r - g + 4 * d);                   % si el canal más alto es el azul
     eg = (v == g);  h(eg) = double(b(eg) - r(eg) + 2 * d(eg));
     er = (v == r);  h(er) = double(g(er) - b(er));
     h = floor((h .* hdiv(double(d) + 1) + 2048) / 4096);
@@ -27,26 +25,21 @@ methods (Static)
     end
 
     function m = en_rango(rgb, bajos, altos)
-    % Igual que  cv2.inRange(cvtColor(img, RGB2HSV), bajo1, alto1) | ... | (bajoN, altoN),
-    % pero mas rapido. Mismas tablas enteras que ocv.hsv(resultado identico bit a bit).
-    % bajos, altos: N x 3 (H 0-179, S y V 0-255).
-    % 1. Descarte barato en enteros sobre toda la imagen (deja pasar de mas, nunca de menos):
-    %    - brillo V dentro del rango;
-    %    - saturacion aproximada: S >= Smin exige 255*d >= (Smin - 1)*v (el redondeo de la tabla
-    %      de OpenCV mueve S menos de 0.53);
-    %    - canal maximo compatible con el rango de tono: R max -> H en [0,30] o [150,179],
-    %      G max -> [30,90], B max -> [90,150] (con 1 de holgura). Asi las casillas negras
-    %      azuladas (B max) ni se miran al buscar naranja, y al buscar verde solo pasa G max.
-    % 2. S y H exactos (como antes) solo en los que pasaron.
+    % Marca los píxeles cuyo color HSV cae en alguno de los rangos (una fila de bajos/altos por
+    % rango). Da lo mismo que pasar todo a HSV y comparar, pero más rápido:
+    % 1. Primero un filtro barato que solo descarta lo que seguro no entra: el brillo, una
+    %    saturación aproximada y qué canal es el más alto (si buscamos naranja, un píxel donde
+    %    manda el azul ni se revisa).
+    % 2. Solo a los que pasaron les calculamos el tono y la saturación exactos.
     r = rgb(:, :, 1); g = rgb(:, :, 2); b = rgb(:, :, 3);
     v = max(max(r, g), b);
-    d = v - min(min(r, g), b);                       % uint8, nunca negativo
+    d = v - min(min(r, g), b);                       % diferencia entre el canal más alto y el más bajo
     d255 = uint16(d) * 255; v16 = uint16(v);
     esR = r == v; esG = g == v; esB = b == v;
     cand = false(size(v));
     for k = 1:size(bajos, 1)
         lo = bajos(k, 1); hi = altos(k, 1);
-        okR = (lo <= 31 && hi >= 0) || hi >= 149;    % el rango de tono toca el sector de R max
+        okR = (lo <= 31 && hi >= 0) || hi >= 149;    % ¿este rango de tono puede tener rojo como canal más alto?
         okG = lo <= 91 && hi >= 29;
         okB = lo <= 151 && hi >= 89;
         sec = false(size(v));
@@ -82,20 +75,19 @@ methods (Static)
     m(idx(ok)) = true;
     end
 
-
-
-
     function m = cierre(m, k)
-    % Cierre binario con un cuadrado k x k (como cv2.morphologyEx MORPH_CLOSE): dilatar y luego
-    % erosionar. Fuera de la imagen: 0 al dilatar, 1 al erosionar (igual que OpenCV e imclose).
-    % Mismo resultado que imclose(m, true(k)), pero con sumas acumuladas por filas y columnas:
-    % imclose revisa los k*k vecinos de cada pixel (en la laptop costaba +260 ms por frame).
+    % Cierre con un cuadrado de k x k: primero engorda la máscara y luego la adelgaza, así se
+    % tapan los huecos pequeños (por ejemplo, en la cinta verde del marco).
+    % Da lo mismo que imclose(m, true(k)), pero en vez de revisar los k*k vecinos de cada píxel
+    % usa sumas acumuladas por columnas y por filas. En la laptop, imclose costaba +260 ms.
     m = ocv.caja(ocv.caja(m, k, false, 1), k, false, 2);
     m = ocv.caja(ocv.caja(m, k, true, 1), k, true, 2);
     end
 
     function out = caja(m, k, erosionar, dim)
-    % Ventana de largo k (ancla floor(k/2)) por columnas (dim 1) o por filas (dim 2).
+    % Pasa una ventana de largo k por columnas (dim 1) o por filas (dim 2). Al engordar, el
+    % píxel se prende si hay al menos uno prendido en la ventana; al adelgazar, solo si están
+    % todos prendidos. Fuera de la imagen cuenta como apagado al engordar y prendido al adelgazar.
     a = floor(k / 2);
     [H, W] = size(m);
     if dim == 1
@@ -103,7 +95,7 @@ methods (Static)
         if erosionar, P(:) = true; end
         P(a + 1:a + H, :) = m;
         c = [zeros(1, W, 'single'); cumsum(single(P), 1)];
-        n = c(k + 1:k + H, :) - c(1:H, :);              % pixeles encendidos en la ventana
+        n = c(k + 1:k + H, :) - c(1:H, :);              % cuántos hay prendidos en cada ventana
     else
         P = false(H, W + k - 1);
         if erosionar, P(:) = true; end
@@ -115,9 +107,9 @@ methods (Static)
     end
 
     function [L, n, xs, ys, mp] = contornos(m)
-    % Etiqueta las figuras (8-conexas) de la mascara y prepara lo necesario para trazar su
-    % borde externo con ocv.trazar_contorno(mp, xs(k)+1, ys(k)+1, false, ...):
-    % mp = mascara con un pixel de ceros alrededor; (xs, ys) primer pixel de cada figura.
+    % Numera las figuras de la máscara y deja listo lo necesario para trazar su borde:
+    %   mp: la máscara con un marco de un píxel apagado alrededor;
+    %   (xs, ys): el primer píxel de cada figura, desde donde empieza el borde.
     [L, n] = bwlabel(m, 8);
     [xs, ys] = ocv.primer_pixel(L, n);
     mp = false(size(m) + 2);
@@ -125,27 +117,27 @@ methods (Static)
     end
 
     function [xs, ys] = primer_pixel(L, n)
-    % Para cada etiqueta 1..n de L: su primer pixel en orden de lectura (fila por fila, como
-    % recorre OpenCV). xs, ys desde 1.
+    % El primer píxel de cada figura leyendo fila por fila, de izquierda a derecha (como lo
+    % recorre OpenCV). Cuenta desde 1.
     [H, W] = size(L);
-    Lt = L';                                % al trasponer, find() recorre fila por fila
+    Lt = L';                                % transpuesta: así find() avanza fila por fila
     idx = find(Lt > 0);
     lab = double(Lt(idx));
     xx = mod(idx - 1, W) + 1; yy = floor((idx - 1) / W) + 1;
     xs = zeros(n, 1); ys = zeros(n, 1);
-    r = numel(lab):-1:1;                    % al revisar al reves, el primero en orden queda al final
+    r = numel(lab):-1:1;                    % de atrás hacia adelante: el primero se escribe al último y se queda
     xs(lab(r)) = xx(r); ys(lab(r)) = yy(r);
     end
 
     function P = trazar_contorno(m, x0, y0, es_hueco, simple)
-    % Sigue un borde como cv2.findContours (icvFetchContour, imgproc/src/contours.cpp):
-    % mismo punto inicial, mismo sentido y mismos puntos.
-    % m: mascara logica CON un pixel de ceros alrededor. (x0, y0): pixel inicial en m (desde 1):
-    %   borde externo -> primer pixel de la figura en orden de lectura;
-    %   borde de hueco -> el pixel de la figura justo a la izquierda del primer pixel del hueco.
-    % simple = true: solo los puntos donde cambia la direccion (CHAIN_APPROX_SIMPLE).
-    % P: puntos [x y] en coordenadas de la imagen original de OpenCV (desde 0).
-    dx = [1, 1, 0, -1, -1, -1, 0, 1];          % codigos de cadena 0..7 (icvCodeDeltas)
+    % Camina por el borde de una figura y regresa sus puntos, en el mismo orden y desde el mismo
+    % punto que OpenCV (así los vértices y las medidas salen iguales).
+    %   m: la máscara con un marco de un píxel apagado alrededor.
+    %   (x0, y0): dónde empezar. Para el borde de afuera, el primer píxel de la figura; para el
+    %     borde de un hueco, el píxel de la figura justo a la izquierda del hueco.
+    %   simple: si es true, solo guarda los puntos donde el borde cambia de dirección.
+    %   P: los puntos [x y], contando desde 0.
+    dx = [1, 1, 0, -1, -1, -1, 0, 1];          % las 8 direcciones posibles (0 = derecha, en sentido antihorario)
     dy = [0, -1, -1, -1, 0, 1, 1, 1];
     coder.varsize('P', [Inf, 2], [1, 0]);
     cap = 1024; P = zeros(cap, 2); n = 0;
@@ -157,7 +149,7 @@ methods (Static)
         x1 = x0 + dx(s + 1); y1 = y0 + dy(s + 1);
         if m(y1, x1) || s == s_end, break; end
     end
-    if s == s_end && ~m(y1, x1)                % un solo pixel
+    if s == s_end && ~m(y1, x1)                % la figura es un solo píxel
         P = [x0 - 2, y0 - 2];
         return;
     end
@@ -186,19 +178,19 @@ methods (Static)
     end
 
     function Q = aprox_poligono(P, eps)
-    % cv2.approxPolyDP(P, eps, closed=True). Traduccion linea por linea de approxPolyDP_
-    % (imgproc/src/approx.cpp, OpenCV 4.x): Douglas-Peucker con el mismo punto de inicio,
-    % la misma pila y la misma limpieza final, para que el numero de vertices coincida.
+    % Simplifica el contorno a un polígono con pocas esquinas (Douglas-Peucker): quita los
+    % puntos que están a menos de eps de la línea entre sus vecinos. Seguimos los mismos pasos
+    % que OpenCV para que el número de vértices salga igual que cuando calibramos.
     coder.varsize('Q', [Inf, 2], [1, 0]);
     coder.varsize('pila', [Inf, 2], [1, 0]);
     count = size(P, 1);
     Q = zeros(0, 2);
     if count == 0, return; end
     eps2 = eps * eps;
-    pila = zeros(count + 2, 2); tope = 0; % filas [inicio fin], indices desde 0
+    pila = zeros(count + 2, 2); tope = 0; % tramos pendientes: [inicio fin], contando desde 0
     dst = zeros(count, 2); nuevo = 0;
 
-    % 1. dos puntos aproximadamente mas lejanos (3 iteraciones)
+    % 1. Buscamos dos puntos que estén más o menos lo más lejos posible entre sí.
     pos = 0; rs_ini = 0; le_eps = false; start_pt = P(1, :);
     for it = 1:3
         pos = mod(pos + rs_ini, count);
@@ -211,20 +203,20 @@ methods (Static)
         end
         le_eps = max_d <= eps2;
     end
-    % 2. pila inicial
+    % 2. El contorno queda partido en dos tramos entre esos puntos.
     if ~le_eps
         s_ini = mod(pos, count);
         rs_ini2 = mod(rs_ini + s_ini, count);
-        pila(1, :) = [rs_ini2, s_ini];           % right_slice
-        pila(2, :) = [s_ini, rs_ini2];           % slice
+        pila(1, :) = [rs_ini2, s_ini];           % tramo de regreso
+        pila(2, :) = [s_ini, rs_ini2];           % tramo de ida
         tope = 2;
     else
         nuevo = nuevo + 1; dst(nuevo, :) = start_pt;
     end
-    % 3. proceso recursivo
+    % 3. Cada tramo: si su punto más lejano está a más de eps, lo partimos en dos ahí.
     while tope > 0
         sl = pila(tope, :); tope = tope - 1;
-        rs = sl(1);                          % definido en todos los caminos (Coder)
+        rs = sl(1);                          % valor inicial (Coder pide que siempre tenga uno)
         end_pt = P(sl(2) + 1, :);
         pos = sl(1);
         start_pt = P(pos + 1, :); pos = mod(pos + 1, count);
@@ -254,12 +246,12 @@ methods (Static)
             nuevo = nuevo + 1; dst(nuevo, :) = start_pt;
         else
             if tope + 2 > size(pila, 1), pila = [pila; zeros(count, 2)]; end %#ok<AGROW>
-            pila(tope + 1, :) = [rs, sl(2)];     % right_slice
-            pila(tope + 2, :) = [sl(1), rs];     % slice
+            pila(tope + 1, :) = [rs, sl(2)];     % tramo de regreso
+            pila(tope + 2, :) = [sl(1), rs];     % tramo de ida
             tope = tope + 2;
         end
     end
-    % 4. limpieza final: quitar puntos sobre lineas casi rectas
+    % 4. Al final quitamos los puntos que quedaron casi en línea recta con sus vecinos.
     count = nuevo; nc = nuevo;
     pos = count - 1;
     start_pt = dst(pos + 1, :); pos = mod(pos + 1, count);
@@ -289,14 +281,14 @@ methods (Static)
 
 
     function p = perimetro(P)
-    % cv2.arcLength(P, True): perimetro del poligono cerrado.
+    % La suma de los lados del polígono cerrado.
     if size(P, 1) < 2, p = 0; return; end
     D = P([2:end, 1], :) - P;
     p = sum(sqrt(sum(D .^ 2, 2)));
     end
 
     function [cx, cy] = centroide(P)
-    % Centroide con cv2.moments del contorno (momentos del poligono, no de los pixeles).
+    % El centro de la figura, calculado con su contorno (como el centro de un polígono).
     x = P(:, 1); y = P(:, 2); xn = x([2:end, 1]); yn = y([2:end, 1]);
     c = x .* yn - xn .* y;
     a = sum(c) / 2;
@@ -307,9 +299,9 @@ methods (Static)
 
 
     function prof = defectos(P, idx)
-    % Profundidad (px) de cada defecto de convexidad, como cv2.convexityDefects (columna 3 / 256).
-    % Para cada arista de la envolvente, el punto del contorno mas alejado de ella entre sus
-    % dos vertices (imgproc/src/convhull.cpp). Solo se devuelven los defectos con profundidad > 0.
+    % Qué tan hondas son las muescas de la figura (en píxeles). Para cada lado de la envolvente
+    % convexa buscamos el punto del contorno más alejado de ese lado: esa distancia es la
+    % profundidad de la muesca. Una cruz tiene 4 muescas hondas y un cuadrado ninguna.
     n = size(P, 1); m = numel(idx);
     coder.varsize('prof', [Inf, 1], [1, 0]);
     prof = zeros(0, 1);
@@ -329,10 +321,10 @@ methods (Static)
     end
 
     function [w, h] = rect_minimo(P, idx)
-    % Lados (w, h) del rectangulo de area minima, como cv2.minAreaRect(P)[1].
-    % El rectangulo minimo siempre tiene un lado sobre una arista de la envolvente
-    % (rotating calipers, imgproc/src/rotcalipers.cpp): se prueba cada arista.
-    % idx: vertices de la envolvente (convhull, en orden del contorno); piezas.rasgos ya los tiene.
+    % Ancho y alto del rectángulo más pequeño (aunque esté girado) que encierra la figura.
+    % Ese rectángulo siempre tiene un lado pegado a un lado de la envolvente convexa, así que
+    % basta con probar cada lado de la envolvente y quedarnos con el de menor área.
+    %   idx: los vértices de la envolvente (piezas.rasgos ya los calculó).
     Q = P(idx, :);
     n = size(Q, 1);
     if n == 1, w = 0; h = 0; return; end
@@ -350,10 +342,10 @@ methods (Static)
 
 
     function out = warp_perspectiva(img, M, lado, K, dist)
-    % cv2.warpPerspective(img, M, (lado, lado)) con interpolacion bilineal y borde negro.
-    % img es la imagen CRUDA (con distorsion) y M esta en coordenadas de la imagen corregida: cada
-    % pixel se busca directo en la cruda aplicando la distorsion (= cv2.remap + warpPerspective,
-    % pero con una sola interpolacion y sin corregir la imagen completa).
+    % "Endereza" el tablero: arma una imagen de lado x lado vista desde arriba.
+    % Para cada píxel del resultado, M nos dice dónde cae en la foto; como la foto viene con la
+    % distorsión del lente, le aplicamos esa distorsión y tomamos el color de ahí (interpolando).
+    % Así nunca corregimos la foto completa: solo leemos los píxeles que necesitamos.
     Mi = inv(M);
     [u, v] = meshgrid(0:lado - 1, 0:lado - 1);
     W = Mi(3,1) * u + Mi(3,2) * v + Mi(3,3);
@@ -365,7 +357,7 @@ methods (Static)
     xd = xn .* rad + 2 * dist(3) * xn .* yn + dist(4) * (r2 + 2 * xn .^ 2);
     yd = yn .* rad + dist(3) * (r2 + 2 * yn .^ 2) + 2 * dist(4) * xn .* yn;
     x = K(1, 1) * xd + K(1, 3); y = K(2, 2) * yd + K(2, 3);
-    x = single(x + 1); y = single(y + 1);                  % +1: indices de MATLAB
+    x = single(x + 1); y = single(y + 1);                  % +1 porque MATLAB cuenta desde 1
     out = zeros(lado, lado, size(img, 3), 'uint8');
     for c = 1:size(img, 3)
         out(:, :, c) = uint8(interp2(single(img(:, :, c)), x, y, 'linear', 0));
@@ -374,8 +366,9 @@ methods (Static)
 
 
     function q = sin_distorsion(p, K, dist)
-    % Como cv2.undistortPoints(p, K, dist, P=K): de pixeles de la imagen cruda (con distorsion)
-    % a pixeles de la imagen corregida. p: N x 2. Iteracion de punto fijo (como OpenCV).
+    % Le quita la distorsión del lente a unos puntos: de dónde están en la foto a dónde estarían
+    % con un lente perfecto. No hay fórmula directa, así que se ajusta 20 veces (como OpenCV).
+    % Da lo mismo que undistortPoints de MATLAB pero es mucho más rápida (aquí +140 ms).
     xd = (p(:, 1) - K(1, 3)) / K(1, 1); yd = (p(:, 2) - K(2, 3)) / K(2, 2);
     x = xd; y = yd;
     for it = 1:20

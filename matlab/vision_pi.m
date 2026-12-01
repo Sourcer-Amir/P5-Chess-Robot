@@ -1,44 +1,46 @@
 function vision_pi() %#codegen
-% p5: programa que se compila y corre en la Raspberry Pi (sin MATLAB en la Pi).
-%   - captura la ZED, hace toda la vision (procesar_frame) y decide la pieza de cada casilla;
-%   - manda a Python UNA linea por frame por la salida estandar:
-%         S estado altura_mm c1 c2 ... c64
-%     estado: 0 ok, 1 sin marco, 2 fallo la pose. c = simbolo de la casilla (fila 0..7, columna
-%     0..7 del plano rectificado, por filas): KQRBNP blancas (azul), kqrbnp negras, '.' vacia.
-%   - muestra en la pantalla de la Pi lo que procesa (dibujar_vista + displayImage).
-% Uso en la Pi:  ./correr.sh   (= vision_pi.elf | python3 main.py)
-% Parametros (K, distorsion, colores, umbrales): parametros_pi.m.
-coder.cinclude('<stdio.h>');           % fflush (fuera de cualquier if: Coder lo exige)
+% El programa principal de la visión. Se compila a C y corre solo en la Raspberry Pi, sin MATLAB.
+% En cada vuelta:
+%   1. Toma una foto con la ZED y se queda con el ojo izquierdo.
+%   2. Hace toda la visión (procesar_frame) y decide qué pieza hay en cada casilla.
+%   3. Le manda a Python una línea de texto:  S estado altura c1 c2 ... c64
+%      estado: 0 bien, 1 no ve el marco, 2 no pudo calcular la pose.
+%      c: lo que hay en cada casilla, fila por fila: KQRBNP blancas (azules), kqrbnp negras
+%      (naranjas) y '.' si está vacía.
+%   4. Muestra en la pantalla de la Pi lo que está viendo.
+% En la Pi se arranca con ./correr.sh, que hace:  vision_pi.elf | python3 main.py
+coder.cinclude('<stdio.h>');           % para poder usar fflush de C (Coder lo pide aquí arriba)
 [K, cfg, cam_indice, cam_resolucion] = parametros_pi();
 r = raspi();
-w = webcam(r, cam_indice, cam_resolucion);   % la ZED: los dos ojos lado a lado
+w = webcam(r, cam_indice, cam_resolucion);   % la ZED manda los dos ojos lado a lado
 cfg.reiniciar = true;
 fps = 0;
 while true
     t0 = tic;
     img = snapshot(w);
     ancho = size(img, 2) / 2;
-    izq = img(:, 1:ancho, :);                % ojo izquierdo
+    izq = img(:, 1:ancho, :);                % nos quedamos con la mitad izquierda
     out = procesar_frame(izq, K, cfg);
     cfg.reiniciar = false;
     s = tablero_simbolos(out);
+    % La línea para Python.
     fprintf('S %d %.1f', int32(out.estado), out.altura_mm);
     for k = 1:64
         fprintf(' %c', s(k));
     end
     fprintf('\n');
     if ~coder.target('MATLAB')
-        coder.ceval('fflush', coder.opaque('FILE *', 'stdout'));   % que Python la reciba ya
+        coder.ceval('fflush', coder.opaque('FILE *', 'stdout'));   % que salga ya, sin esperar a que se llene el búfer
     end
     displayImage(r, dibujar_vista(izq, out, s, fps), 'Title', 'Vision (MATLAB)');
-    dt = toc(t0);
+    dt = toc(t0);                            % fps suavizados para mostrarlos
     if dt > 0, fps = 0.7 * fps + 0.3 / dt; end
 end
 end
 
 function s = tablero_simbolos(out)
-% Las 64 casillas como texto (fila 0..7 del plano, columna 0..7, por filas): '.' vacia,
-% o el simbolo de la pieza (simbolo_pieza). Sin marco o sin pose: todo '.'.
+% Arma el texto de las 64 casillas, fila por fila: '.' si está vacía o la letra de la pieza.
+% Si no se vio el marco, todo va vacío.
 s = repmat('.', 1, 64);
 if out.estado ~= 0, return; end
 for k = 1:out.n
@@ -50,13 +52,13 @@ end
 end
 
 function c = simbolo_pieza(forma, color)
-% Forma -> pieza y color -> bando:
-%   1 cruz = Rey (K) | 2 triangulo = Alfil (B) | 3 cuadrado = Peon (P)
-%   4 circulo = Caballo (N) | 5 pentagono = Dama (Q) | 6 y = Torre (R)
-% color 9 (azul) = blancas (mayuscula); 4, 5, 6 (rojo, naranja, amarillo) = negras (minuscula).
-letras = 'KBPNQR';                     % piezas.clasificar siempre da una forma de 1 a 6
+% La figura dice qué pieza es y el color de qué bando:
+%   cruz = Rey (K), triángulo = Alfil (B), cuadrado = Peón (P),
+%   círculo = Caballo (N), pentágono = Dama (Q), Y = Torre (R).
+%   Azul = blancas (mayúscula); naranja = negras (minúscula).
+letras = 'KBPNQR';                     % en el orden de las formas: 1 cruz ... 6 Y
 c = letras(forma);
 if color ~= 9
-    c = char(c + 32);                  % minuscula
+    c = char(c + 32);                  % a minúscula
 end
 end
