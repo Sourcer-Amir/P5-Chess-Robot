@@ -1,6 +1,6 @@
 """
 Logica de ajedrez pura: no usa camara ni robot, asi que se prueba sin equipo.
-- Convierte la matriz 8x8 de vision a casillas y a un tablero de python-chess.
+- Convierte las celdas del plano (fila, columna) a casillas y arma el tablero de python-chess.
 - Reconoce la jugada humana comparando lo observado con el resultado de cada jugada legal.
 - Traduce una jugada a pasos fisicos para el robot (capturas, enroque, al paso, promocion).
 """
@@ -10,7 +10,6 @@ import config
 
 CEMENTERIO = "CEMENTERIO"
 COSTO_OCUPACION, COSTO_COLOR, COSTO_TIPO = 3, 2, 1
-SIN_TIPO = ("*", "W*", "B*")
 
 
 # ------------------------------------------------------------------ orientacion
@@ -32,31 +31,24 @@ def observacion_a_texto(obs):
 
 
 # ------------------------------------------------------------------ tablero inicial
-def tablero_desde_observacion(obs, blancas_mueven=True, enroques="auto", al_paso="-"):
+def tablero_desde_observacion(obs, blancas_mueven=True):
     """
     Arma el tablero a partir de una lectura completa (la partida puede estar avanzada).
-    enroques: 'auto' (se conceden si rey y torre estan en su casilla original), 'KQkq', '-', etc.
-    Devuelve (board, avisos). Lanza ValueError si hay piezas sin identificar.
+    Los enroques se conceden si el rey y la torre estan en su casilla original.
+    Devuelve (board, avisos).
     """
-    sin_id = [chess.square_name(sq) for sq, s in obs.items() if s in SIN_TIPO]
-    if sin_id:
-        raise ValueError(f"Piezas sin identificar en {sin_id}")
-
     b = chess.Board(None)
     for sq, s in obs.items():
         b.set_piece_at(sq, chess.Piece.from_symbol(s))
     b.turn = chess.WHITE if blancas_mueven else chess.BLACK
 
-    if enroques == "auto":
-        reglas = (("K", "e1", "h1", "K", "R"), ("Q", "e1", "a1", "K", "R"),
-                  ("k", "e8", "h8", "k", "r"), ("q", "e8", "a8", "k", "r"))
-        enroques = "".join(
-            letra for letra, rey, torre, sr, st in reglas
-            if b.piece_at(chess.parse_square(rey)) == chess.Piece.from_symbol(sr)
-            and b.piece_at(chess.parse_square(torre)) == chess.Piece.from_symbol(st))
+    reglas = (("K", "e1", "h1", "K", "R"), ("Q", "e1", "a1", "K", "R"),
+              ("k", "e8", "h8", "k", "r"), ("q", "e8", "a8", "k", "r"))
+    enroques = "".join(
+        letra for letra, rey, torre, sr, st in reglas
+        if b.piece_at(chess.parse_square(rey)) == chess.Piece.from_symbol(sr)
+        and b.piece_at(chess.parse_square(torre)) == chess.Piece.from_symbol(st))
     b.set_castling_fen(enroques or "-")
-    if al_paso and al_paso != "-":
-        b.ep_square = chess.parse_square(al_paso)
 
     avisos = [] if b.is_valid() else [str(b.status())]
     return b, avisos
@@ -68,10 +60,6 @@ def _costo(pieza, o):
         return 0
     if pieza is None or o is None:
         return COSTO_OCUPACION
-    if o == "*":
-        return 0
-    if o in ("W*", "B*"):
-        return 0 if pieza.color == (o == "W*") else COSTO_COLOR
     p = chess.Piece.from_symbol(o)
     return (COSTO_COLOR if p.color != pieza.color else 0) + \
            (COSTO_TIPO if p.piece_type != pieza.piece_type else 0)

@@ -14,8 +14,6 @@ from estado_tablero import (CEMENTERIO, observacion_a_texto, tablero_desde_obser
 from vision_pi import Vision
 
 
-SIN_ID = ("*", "W*", "B*")
-
 
 class Votacion:
     """
@@ -23,7 +21,6 @@ class Votacion:
     - La primera figura conocida manda hasta que otra la empata o la supera.
     - Si la casilla queda vacia HUECO frames seguidos (con el marco visible), se olvida:
       la pieza se movio o la capturaron, y la siguiente que aparezca empieza de cero.
-    - Las lecturas '*' (desconocida) solo confirman que la casilla esta ocupada.
     """
     HUECO = 5
 
@@ -38,8 +35,6 @@ class Votacion:
             self.vacias[sq] = 0
             c = self.votos.setdefault(sq, {})
             self.lider.setdefault(sq, None)
-            if s in SIN_ID:
-                continue
             c[s] = c.get(s, 0) + 1
             if self.lider[sq] is None or c[s] > c[self.lider[sq]]:
                 self.lider[sq] = s
@@ -50,7 +45,7 @@ class Votacion:
                     del self.votos[sq], self.lider[sq], self.vacias[sq]
 
     def ocupadas(self):
-        """{casilla: simbolo votado o None si nunca se identifico}."""
+        """{casilla: simbolo votado}."""
         return dict(self.lider)
 
 
@@ -61,15 +56,13 @@ class Juego:
     def __init__(self, con_robot=True, con_motor=True):
         self.pendiente = None          # jugada del robot que fallo a medias: {move, pasos, hechos}
         self.vision = Vision()
-        self.estado_vision, self.altura_mm = 1, 0.0
+        self.estado_vision = 1          # 0 ok, 1 sin marco, 2 sin pose (del ultimo frame)
         self.robot = None
         self._yaw = -0.7
         if con_robot:
             from robot import ControladorLite6
             self.robot = ControladorLite6(ip=config.ROBOT_IP)
             self.robot.log = self.log
-            if hasattr(config, "ANGULOS_HOME"):
-                self.robot.angulos_home = [float(a) for a in config.ANGULOS_HOME]
             self.robot.conectar()
             self.robot.configurar_calibracion_9puntos(config.PUNTOS_9)
             self._yaw = float(config.PUNTOS_9[0]["pose"][5])
@@ -89,13 +82,13 @@ class Juego:
         r = self.vision.leer()
         if r is None:
             return False
-        self.estado_vision, self.altura_mm, obs = r
+        self.estado_vision, _, obs = r
         if self.estado_vision == 0:
             self.votos.actualizar(obs)
         return True
 
     def _observar(self):
-        obs = self.vision.leer_estable(getattr(config, "CAM_FRAMES_MEDIANA", 5))
+        obs = self.vision.leer_estable(config.CAM_FRAMES_MEDIANA)
         if obs is None:
             raise RuntimeError("La vision no ve el marco verde (o no esta mandando datos)")
         return obs
@@ -104,21 +97,13 @@ class Juego:
     def iniciar(self):
         """
         Arma la partida con la identidad votada de cada pieza y el ROBOT mueve primero.
-        Se niega a jugar si alguna casilla ocupada nunca se identifico (ni una vez) o si la
-        posicion no es valida.
+        Se niega a jugar si la posicion no es valida (p. ej. dos reyes del mismo color).
         """
         ocupadas = self.votos.ocupadas()
         if not ocupadas:
             return {"ok": False, "error": "sin_piezas",
                     "mensaje": "No veo piezas en el tablero (o no veo el marco verde)."}
-        faltan = sorted(chess.square_name(sq) for sq, s in ocupadas.items() if s is None)
-        if faltan:
-            self.log(f"Iniciar: casillas sin identificar {faltan}")
-            return {"ok": False, "error": "piezas_sin_identificar", "casillas": faltan,
-                    "mensaje": "No juego: estas casillas tienen una pieza que todavia no se ha "
-                               "identificado ni una vez: " + ", ".join(faltan)}
-
-        obs = {sq: s for sq, s in ocupadas.items()}
+        obs = dict(ocupadas)
         board, avisos = tablero_desde_observacion(obs, blancas_mueven=self.robot_blancas)
         if avisos:
             avisos = self._explicar_status(board)
@@ -162,15 +147,7 @@ class Juego:
         r = self.jugada_robot()
         return {"humano": h, "robot": r, **self.estado()}
 
-    def confirmar_jugada(self, uci):
-        """Para cuando la vision es ambigua (p. ej. a que pieza promovio el humano)."""
-        self._requiere_partida()
-        m = chess.Move.from_uci(uci)
-        if m not in self.board.legal_moves:
-            return {"ok": False, "error": "ilegal", "uci": uci}
-        return self._aplicar(m)
-
-    def jugada_robot(self, uci=None):
+    def jugada_robot(self):
         """Decide y ejecuta la jugada del robot. Si un paso falla (p. ej. choque), la jugada queda
         PENDIENTE: el siguiente llamado continua desde el paso que fallo, o se termina a mano
         con completar_a_mano(). El tablero interno solo se actualiza cuando todos los pasos salieron."""
@@ -181,14 +158,9 @@ class Juego:
         else:
             if self.board.is_game_over():
                 return {"ok": False, "error": "partida_terminada", **self.estado()}
-            if uci is None:
-                if self.motor is None:
-                    return {"ok": False, "error": "sin_motor"}
-                uci = self.motor.mejor_jugada(self.board)
-            m = chess.Move.from_uci(uci)
-            if m not in self.board.legal_moves:
-                self.log(f"Robot: el motor propuso una jugada ilegal {uci}")
-                return {"ok": False, "error": "ilegal", "uci": uci}
+            if self.motor is None:
+                return {"ok": False, "error": "sin_motor"}
+            m = chess.Move.from_uci(self.motor.mejor_jugada(self.board))
             pasos, inicio = secuencia_robot(self.board, m), 0
             self.log(f"Robot: juega {m.uci()} ({tipo_jugada(self.board, m)}); pasos: "
                      + " | ".join(f"{o}->{d}" for o, d in pasos))
@@ -265,11 +237,6 @@ class Juego:
         t = b.outcome()
         return f"Tablas por {motivos.get(t.termination, str(t.termination))}."
 
-    def home(self):
-        if self.robot:
-            self.robot.ir_a_posicion_home()
-        return {"ok": True}
-
     def cerrar(self):
         """Cierra todo aunque alguna parte falle (p. ej. Stockfish ya muerto tras Ctrl+C)."""
         for nombre, fn in (("motor", self.motor.cerrar if self.motor else None),
@@ -308,14 +275,9 @@ class Juego:
             px, py = self.robot.casillero_a_pixel(fila, col, config.LADO)
             pose = self.robot.pixel_a_pose(px, py)
         pose[2] += config.DZ_POR_PIEZA.get(simbolo.lower(), 0.0)
-        # Gripper siempre perpendicular al tablero (a 90 grados) para tomar y sobre todo para dejar:
-        # inclinado, la pieza cae corrida. Se puede fijar en config.ORIENTACION_AGARRE = [roll, pitch, yaw];
-        # por defecto roll 180, pitch 0 y el yaw de la calibracion. ORIENTACION_AGARRE = False usa la interpolada.
-        ori = getattr(config, "ORIENTACION_AGARRE", None)
-        if ori is None:
-            ori = [180.0, 0.0, self._yaw]
-        if ori is not False:
-            pose[3:6] = [float(a) for a in ori]
+        # Gripper siempre perpendicular al tablero para tomar y sobre todo para dejar (inclinado, la
+        # pieza cae corrida): roll 180, pitch 0 y el yaw de la calibracion.
+        pose[3:6] = [180.0, 0.0, self._yaw]
         return pose
 
     def _ejecutar_paso(self, ori, des):

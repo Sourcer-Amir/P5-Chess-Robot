@@ -7,7 +7,7 @@ function vision_pi() %#codegen
 %     0..7 del plano rectificado, por filas): KQRBNP blancas (azul), kqrbnp negras, '.' vacia.
 %   - muestra en la pantalla de la Pi lo que procesa (dibujar_vista + displayImage).
 % Uso en la Pi:  ./correr.sh   (= vision_pi.elf | python3 main.py)
-% Parametros (K, distorsion, colores, umbrales): parametros_pi.m (fijo, copiado de p4).
+% Parametros (K, distorsion, colores, umbrales): parametros_pi.m.
 coder.cinclude('<stdio.h>');           % fflush (fuera de cualquier if: Coder lo exige)
 [K, cfg, cam_indice, cam_resolucion] = parametros_pi();
 r = raspi();
@@ -44,21 +44,17 @@ if out.estado ~= 0, return; end
 for k = 1:out.n
     f = out.datos(k, 1); c = out.datos(k, 2);
     if f >= 0 && f <= 7 && c >= 0 && c <= 7
-        s(f * 8 + c + 1) = simbolo_pieza(out.datos(k, 3), out.datos(k, 13));
+        s(f * 8 + c + 1) = simbolo_pieza(out.datos(k, 3), out.datos(k, 6));
     end
 end
 end
 
 function c = simbolo_pieza(forma, color)
-% Forma -> pieza y color -> bando (igual que vision.PIEZA_POR_FORMA y BANDO_POR_COLOR de p4):
+% Forma -> pieza y color -> bando:
 %   1 cruz = Rey (K) | 2 triangulo = Alfil (B) | 3 cuadrado = Peon (P)
 %   4 circulo = Caballo (N) | 5 pentagono = Dama (Q) | 6 y = Torre (R)
 % color 9 (azul) = blancas (mayuscula); 4, 5, 6 (rojo, naranja, amarillo) = negras (minuscula).
-letras = 'KBPNQR';
-if forma < 1 || forma > 6
-    c = '*';
-    return;
-end
+letras = 'KBPNQR';                     % piezas.clasificar siempre da una forma de 1 a 6
 c = letras(forma);
 if color ~= 9
     c = char(c + 32);                  % minuscula

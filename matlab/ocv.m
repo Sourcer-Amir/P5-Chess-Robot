@@ -1,12 +1,11 @@
 classdef ocv
 % Traducciones de OpenCV (como cv2.*): color, mascaras, morfologia, contornos, geometria de
 % contornos, perspectiva y distorsion. Uso: ocv.area(P), ocv.envolvente(P), ...
-% (antes: un archivo por funcion; ver p5/matlab de 2026-11-30)
 methods (Static)
     function out = hsv(rgb)
     % Igual que cv2.cvtColor(img, cv2.COLOR_RGB2HSV) para uint8 (H 0-179, S y V 0-255).
-    % Traduccion de las tablas enteras de OpenCV (imgproc/src/color_hsv.simd.hpp), para que
-    % los umbrales HSV de config.py sirvan sin cambios.
+    % Traduccion de las tablas enteras de OpenCV (imgproc/src/color_hsv.simd.hpp): los rangos HSV
+    % de parametros_pi.m y de piezas.analizar son los mismos que con OpenCV.
     r = int32(rgb(:,:,1)); g = int32(rgb(:,:,2)); b = int32(rgb(:,:,3));
     v = max(max(r, g), b);
     d = v - min(min(r, g), b);
@@ -131,19 +130,19 @@ methods (Static)
     if erosionar, out = n == k; else, out = n > 0; end
     end
 
-    function [L, n, xs, ys, cuenta, mp] = contornos(m)
+    function [L, n, xs, ys, mp] = contornos(m)
     % Etiqueta las figuras (8-conexas) de la mascara y prepara lo necesario para trazar su
     % borde externo con ocv.trazar_contorno(mp, xs(k)+1, ys(k)+1, false, ...):
     % mp = mascara con un pixel de ceros alrededor; (xs, ys) primer pixel de cada figura.
     [L, n] = bwlabel(m, 8);
-    [xs, ys, cuenta] = ocv.primer_pixel(L, n);
+    [xs, ys] = ocv.primer_pixel(L, n);
     mp = false(size(m) + 2);
     mp(2:end - 1, 2:end - 1) = m;
     end
 
-    function [xs, ys, cuenta] = primer_pixel(L, n)
+    function [xs, ys] = primer_pixel(L, n)
     % Para cada etiqueta 1..n de L: su primer pixel en orden de lectura (fila por fila, como
-    % recorre OpenCV) y cuantos pixeles tiene. xs, ys desde 1.
+    % recorre OpenCV). xs, ys desde 1.
     [H, W] = size(L);
     Lt = L';                                % al trasponer, find() recorre fila por fila
     idx = find(Lt > 0);
@@ -152,7 +151,6 @@ methods (Static)
     xs = zeros(n, 1); ys = zeros(n, 1);
     r = numel(lab):-1:1;                    % al revisar al reves, el primero en orden queda al final
     xs(lab(r)) = xx(r); ys(lab(r)) = yy(r);
-    cuenta = accumarray(lab, 1, [n, 1]);
     end
 
     function P = trazar_contorno(m, x0, y0, es_hueco, simple)
@@ -319,7 +317,7 @@ methods (Static)
     p = sum(sqrt(sum(D .^ 2, 2)));
     end
 
-    function [cx, cy, a] = centroide(P)
+    function [cx, cy] = centroide(P)
     % Centroide con cv2.moments del contorno (momentos del poligono, no de los pixeles).
     x = P(:, 1); y = P(:, 2); xn = x([2:end, 1]); yn = y([2:end, 1]);
     c = x .* yn - xn .* y;
@@ -415,22 +413,20 @@ methods (Static)
 
     function out = warp_perspectiva(img, M, lado, K, dist)
     % cv2.warpPerspective(img, M, (lado, lado)) con interpolacion bilineal y borde negro.
-    % Si se dan K y dist, img es la imagen CRUDA (con distorsion) y M esta en coordenadas de la
-    % imagen corregida: cada pixel se busca directo en la cruda (= cv2.remap + warpPerspective,
+    % img es la imagen CRUDA (con distorsion) y M esta en coordenadas de la imagen corregida: cada
+    % pixel se busca directo en la cruda aplicando la distorsion (= cv2.remap + warpPerspective,
     % pero con una sola interpolacion y sin corregir la imagen completa).
     Mi = inv(M);
     [u, v] = meshgrid(0:lado - 1, 0:lado - 1);
     W = Mi(3,1) * u + Mi(3,2) * v + Mi(3,3);
     x = (Mi(1,1) * u + Mi(1,2) * v + Mi(1,3)) ./ W;
     y = (Mi(2,1) * u + Mi(2,2) * v + Mi(2,3)) ./ W;
-    if nargin >= 5 && any(dist ~= 0)
-        xn = (x - K(1, 3)) / K(1, 1); yn = (y - K(2, 3)) / K(2, 2);
-        r2 = xn .^ 2 + yn .^ 2;
-        rad = 1 + dist(1) * r2 + dist(2) * r2 .^ 2 + dist(5) * r2 .^ 3;
-        xd = xn .* rad + 2 * dist(3) * xn .* yn + dist(4) * (r2 + 2 * xn .^ 2);
-        yd = yn .* rad + dist(3) * (r2 + 2 * yn .^ 2) + 2 * dist(4) * xn .* yn;
-        x = K(1, 1) * xd + K(1, 3); y = K(2, 2) * yd + K(2, 3);
-    end
+    xn = (x - K(1, 3)) / K(1, 1); yn = (y - K(2, 3)) / K(2, 2);
+    r2 = xn .^ 2 + yn .^ 2;
+    rad = 1 + dist(1) * r2 + dist(2) * r2 .^ 2 + dist(5) * r2 .^ 3;
+    xd = xn .* rad + 2 * dist(3) * xn .* yn + dist(4) * (r2 + 2 * xn .^ 2);
+    yd = yn .* rad + dist(3) * (r2 + 2 * yn .^ 2) + 2 * dist(4) * xn .* yn;
+    x = K(1, 1) * xd + K(1, 3); y = K(2, 2) * yd + K(2, 3);
     x = single(x + 1); y = single(y + 1);                  % +1: indices de MATLAB
     out = zeros(lado, lado, size(img, 3), 'uint8');
     for c = 1:size(img, 3)
@@ -441,7 +437,6 @@ methods (Static)
     function q = sin_distorsion(p, K, dist)
     % Como cv2.undistortPoints(p, K, dist, P=K): de pixeles de la imagen cruda (con distorsion)
     % a pixeles de la imagen corregida. p: N x 2. Iteracion de punto fijo (como OpenCV).
-    if all(dist == 0), q = p; return; end
     xd = (p(:, 1) - K(1, 3)) / K(1, 1); yd = (p(:, 2) - K(2, 3)) / K(2, 2);
     x = xd; y = yd;
     for it = 1:20

@@ -7,7 +7,6 @@
 #    (requiere v4l-utils: sudo apt install v4l-utils)
 #  - al matar un programa que esta leyendo la ZED, el kernel la reinicia (error -71 en dmesg) y
 #    durante unos segundos /dev/video* no existe: si el binario arranca en ese momento, falla;
-#  - /dev/shm/plano_pi.rgb de root no se puede sobrescribir y Python lo ve viejo.
 cd "$(dirname "$0")"
 [ -z "$DISPLAY" ] && export DISPLAY=:0      # por SSH: las ventanas salen en la pantalla de la Pi
 

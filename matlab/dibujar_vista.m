@@ -37,7 +37,7 @@ if out.estado == 0
     end
     esc = WP / L;
     for k = 1:out.n
-        blanca = out.datos(k, 13) == 9;
+        blanca = out.datos(k, 6) == 9;
         col = uint8([0 255 0]);
         if blanca, col = uint8([255 255 0]); end
         i0 = out.cont_ini(k);

@@ -2,7 +2,7 @@
 p5: partida contra el robot. La vision la hace el programa compilado de MATLAB (y muestra su
 propia ventana en la Pi); aqui solo se juega. Uso:  ./correr.sh [--sin-robot] [--sin-motor]
 Teclas, con la ventana "Tablero 3D" seleccionada (arrastra con el mouse para girarla):
-  i      : iniciar con las piezas votadas (si alguna no se ha identificado, no juega).
+  i      : iniciar con las piezas votadas (si la posicion no es valida, no juega).
            El robot hace la primera jugada.
   ENTER  : tu turno. Haz tu jugada y presiona ENTER: se reconoce y el robot contesta.
            Si el robot fallo (choque), ENTER reintenta su jugada desde el paso que fallo.

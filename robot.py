@@ -10,7 +10,6 @@ Todas las poses de entrada: [x, y, z, roll, pitch, yaw] con mm y GRADOS (como en
 
 import math
 import time
-import cv2
 import numpy as np
 from xarm.wrapper import XArmAPI
 
@@ -24,13 +23,10 @@ class ControladorLite6:
     def __init__(self, ip="172.23.254.167"):
         self.ip = ip
         self.arm = None
-        self.matriz_afin = None
-        self.coef = None
         self.malla = None          # calibracion de 9 puntos: (xs, ys, poses 3x3x6)
         self.ultimo_error = None   # dict con la etapa y los codigos del ultimo fallo de movimiento
         self.log = print           # juego.py lo reemplaza por su log con hora
-        self.calibrado = False
-        # Postura de descanso (grados, J1..J6). Se puede cambiar con config.ANGULOS_HOME.
+        # Postura de descanso (grados, J1..J6).
         # Antes estaba [0, 0.4, -0.3, 2.5, 0, -1.1] (el 2.5 en J4): esa postura choca consigo misma.
         self.angulos_home = [0.0, 0.0, 2.5, 0.0, 0.0, 0.0]
 
@@ -59,30 +55,12 @@ class ControladorLite6:
         time.sleep(0.2)
 
     # ---------------------------------------------------------------- calibracion
-    def configurar_calibracion_3puntos(self, p1_img, p1_pose, p2_img, p2_pose, p3_img, p3_pose):
-        """Cada pose: [x, y, z, roll, pitch, yaw] en mm y grados."""
-        pts_src = np.array([p1_img, p2_img, p3_img], dtype=np.float32)
-        pts_dst = np.array([p1_pose[:2], p2_pose[:2], p3_pose[:2]], dtype=np.float32)
-        self.matriz_afin = cv2.getAffineTransform(pts_src, pts_dst)
-
-        A = np.array([[p1_img[0], p1_img[1], 1.0],
-                      [p2_img[0], p2_img[1], 1.0],
-                      [p3_img[0], p3_img[1], 1.0]], dtype=float)
-        poses = np.array([p1_pose, p2_pose, p3_pose], dtype=float)
-        poses[:, 3] %= 360.0  # roll continuo alrededor de +-180
-        # valor = a*px + b*py + c
-        self.coef = {nombre: np.linalg.solve(A, poses[:, i])
-                     for nombre, i in (("z", 2), ("roll", 3), ("pitch", 4), ("yaw", 5))}
-        self.calibrado = True
-
-    def configurar_calibracion_9puntos(self, puntos, dz=0.0):
+    def configurar_calibracion_9puntos(self, puntos):
         """
         puntos: lista de 9 dicts {"px", "py", "pose": [x, y, z, roll, pitch, yaw]} (mm y grados)
-        sobre una malla 3x3 (3 valores distintos de px y 3 de py). Ver calibrar9.py.
-        dz: mm que se suman a Z. Los 9 puntos se graban YA a la altura de agarre, asi que por
-        defecto es 0 (el +8 de la calibracion de 3 puntos no aplica aqui).
+        sobre una malla 3x3 (3 valores distintos de px y 3 de py), grabados ya a la altura de agarre
+        (config.PUNTOS_9).
         """
-        self.dz_malla = float(dz)
         xs = sorted({float(p["px"]) for p in puntos})
         ys = sorted({float(p["py"]) for p in puntos})
         if len(xs) != 3 or len(ys) != 3 or len(puntos) != 9:
@@ -93,7 +71,6 @@ class ControladorLite6:
             pose[3] %= 360.0                       # roll continuo alrededor de +-180
             poses[ys.index(float(p["py"])), xs.index(float(p["px"]))] = pose
         self.malla = (np.array(xs), np.array(ys), poses)
-        self.calibrado = True
 
     def _pose_malla(self, px, py):
         """Interpolacion bilineal en el cuadrante de la malla 3x3 que contiene (px, py).
@@ -108,23 +85,11 @@ class ControladorLite6:
         return [float(v) for v in p]
 
     def pixel_a_pose(self, px, py):
-        """Devuelve [x, y, z, roll, pitch, yaw] (mm y grados) para un pixel del plano.
-        Usa la malla de 9 puntos si esta cargada; si no, la calibracion de 3 puntos."""
-        if self.malla is not None:
-            x, y, z, roll, pitch, yaw = self._pose_malla(px, py)
-            if roll > 180.0:
-                roll -= 360.0
-            return [x, y, z + self.dz_malla, roll, pitch, yaw]
-        x, y = self.matriz_afin.dot(np.array([px, py, 1.0]))
-
-        def v(k):
-            a, b, c = self.coef[k]
-            return float(a * px + b * py + c)
-
-        roll = v("roll")
+        """[x, y, z, roll, pitch, yaw] (mm y grados) de un pixel del plano 800x800, con la malla de 9 puntos."""
+        x, y, z, roll, pitch, yaw = self._pose_malla(px, py)
         if roll > 180.0:
             roll -= 360.0
-        return [float(x), float(y), v("z")+8.0, roll, v("pitch"), v("yaw")]
+        return [x, y, z, roll, pitch, yaw]
 
     def casillero_a_pixel(self, fila, col, lado=800):
         tam = lado / 8.0
@@ -251,21 +216,6 @@ class ControladorLite6:
         err = math.sqrt(sum(v * v for v in d))
         self.log(f"   llegada '{etapa}': error {err:.2f} mm (dx {d[0]:+.2f}, dy {d[1]:+.2f}, dz {d[2]:+.2f})"
                  + ("   <-- REVISAR" if err > 1.0 else ""))
-
-    def visitar_pose(self, pose_grados, espera=2.0):
-        """Para pruebas: sube a pose segura, baja al punto, espera y vuelve a subir."""
-        if not self.arm:
-            print("Robot no conectado.")
-            return False
-        self._preparar()
-        p = self._a_rad(pose_grados)
-        p_up = self._arriba(p)
-        if not self._ir_articular(p_up):
-            return False
-        if not self._mover(p):
-            return False
-        time.sleep(espera)
-        return self._mover(p_up)
 
     def mover_pieza(self, pose_origen, pose_destino):
         """Toma en pose_origen y suelta en pose_destino (poses en mm y grados).

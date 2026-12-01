@@ -1,15 +1,14 @@
 classdef marco
 % El marco verde y la camara: homografia del marco, esquinas, pose de la camara, homografia
-% a la altura de las piezas y nadir. Uso: marco.homografia(...), marco.pose(...), ...
-% (antes: un archivo por funcion; ver p5/matlab de 2026-11-30)
+% a la altura de las piezas y altura de la camara. Uso: marco.homografia(...), marco.pose(...), ...
 methods (Static)
-    function [M, encontrado, mask] = homografia(rgb, lado, verde_bajo, verde_alto, K, dist, desp)
-    % Igual que vision.obtener_homografia_por_color: mascara del marco verde, contornos con su
-    % jerarquia (RETR_TREE, CHAIN_APPROX_SIMPLE), el cuadrilatero interno mas grande y la
-    % homografia imagen -> plano lado x lado. rgb: imagen uint8 RGB.
-    % Si dist no es cero, rgb es la imagen cruda: la mascara se calcula en ella y cada contorno se
-    % pasa a la imagen corregida antes de buscar el cuadrilatero (M queda en coordenadas de la
-    % imagen corregida). Asi no hay que corregir la imagen completa.
+    function [M, encontrado] = homografia(rgb, lado, verde_bajo, verde_alto, K, dist, desp)
+    % Mascara del marco verde (cierre 13x13), sus huecos y, de los huecos grandes que no tocan la
+    % orilla, el cuadrilatero mas grande: el borde INTERNO del marco. Homografia imagen -> plano
+    % lado x lado. rgb es la imagen cruda: la mascara se calcula en ella y cada contorno se pasa
+    % a la imagen corregida (dist) antes de buscar el cuadrilatero, asi no se corrige la imagen
+    % completa. Si el hueco del marco no aparece (marco tapado o abierto) no hay marco: mejor
+    % saltar el frame que usar otro cuadrilatero y leer mal el tablero.
     % desp = [dx dy]: si rgb es una ventana recortada de la imagen, su esquina sup-izq (0-based)
     % en la imagen completa; los contornos se pasan a coordenadas completas antes de todo lo demas.
     % encontrado = false si no hay marco (M = eye(3) en ese caso).
@@ -18,68 +17,28 @@ methods (Static)
     mask = ocv.morf(ocv.morf(mask, k13, false), k13, true);
     M = eye(3); encontrado = false;
 
-    % Un cuadrilatero de area > 10000 necesita miles de pixeles: las manchas chicas (figuras o
-    % huecos) se saltan. No cambia el resultado, solo el tiempo.
+    % Un cuadrilatero de area > 10000 necesita miles de pixeles: los huecos chicos se saltan.
     MIN_PX = 4000;
-    [L, nf] = bwlabel(mask, 8);
     mp = false(size(mask) + 2); mp(2:end - 1, 2:end - 1) = mask;
     [Lf, nh] = bwlabel(~mask, 4);                             % fondo y huecos
     borde = false(nh + 1, 1);
     borde(Lf(1, :) + 1) = true; borde(Lf(end, :) + 1) = true;
     borde(Lf(:, 1) + 1) = true; borde(Lf(:, end) + 1) = true;
-    % primer pixel (orden de lectura) solo de las regiones grandes: son pocas
-    [xs, ys, cnt] = marco.primeros_grandes(L, nf, MIN_PX);
-    [hx, hy, hcnt] = marco.primeros_grandes(Lf, nh, MIN_PX);
+    [hx, hy, hcnt] = marco.primeros_grandes(Lf, nh, MIN_PX);  % primer pixel de los huecos grandes
 
-    % mejores candidatos: el interno mas grande y los dos generales mas grandes.
-    % Orden: primero los internos (huecos y figuras dentro de un hueco). Las figuras sin padre (p. ej.
-    % el borde exterior del marco) solo sirven si no hubo ningun interno, asi que se trazan despues y
-    % solo en ese caso: mismo resultado, un contorno largo menos por frame.
-    best_int = zeros(4, 2); a_int = -1;
-    g1 = zeros(4, 2); a_g1 = -1; g2 = zeros(4, 2); a_g2 = -1; n_gen = 0;
-    total = nf + nh;
-    for pasada = 1:2
-        if pasada == 2 && a_int > 0, break; end
-        for k = 1:total
-            if k <= nf
-                if cnt(k) < MIN_PX, continue; end
-                x0 = xs(k); y0 = ys(k);
-                tiene_padre = y0 > 1 && Lf(y0 - 1, x0) > 0 && ~borde(Lf(y0 - 1, x0) + 1);
-                if tiene_padre ~= (pasada == 1), continue; end
-                P = ocv.trazar_contorno(mp, x0 + 1, y0 + 1, false, true);
-            else
-                if pasada == 2, continue; end
-                hh = k - nf;
-                if hcnt(hh) < MIN_PX || borde(hh + 1), continue; end
-                % el borde del hueco empieza en el pixel de la figura a la izquierda de su primer pixel
-                P = ocv.trazar_contorno(mp, hx(hh), hy(hh) + 1, true, true);
-                tiene_padre = true;
-            end
-            P = [P(:, 1) + desp(1), P(:, 2) + desp(2)];   % de la ventana a la imagen completa
-            P = ocv.sin_distorsion(P, K, dist);    % el contorno, a la imagen corregida
-            ap = ocv.aprox_poligono(P, 0.05 * ocv.perimetro(P));
-            if size(ap, 1) ~= 4, continue; end
-            a = ocv.area(ap);
-            if a <= 10000, continue; end
-            n_gen = n_gen + 1;
-            q = ap(1:4, :);                                       % tamano fijo 4x2
-            if a > a_g1
-                g2 = g1; a_g2 = a_g1; g1 = q; a_g1 = a;
-            elseif a > a_g2
-                g2 = q; a_g2 = a;
-            end
-            if tiene_padre && a > a_int, best_int = q; a_int = a; end
-        end
+    pts = zeros(4, 2); a_max = -1;
+    for hh = 1:nh
+        if hcnt(hh) < MIN_PX || borde(hh + 1), continue; end
+        % el borde del hueco empieza en el pixel del marco a la izquierda de su primer pixel
+        P = ocv.trazar_contorno(mp, hx(hh), hy(hh) + 1, true, true);
+        P = [P(:, 1) + desp(1), P(:, 2) + desp(2)];   % de la ventana a la imagen completa
+        P = ocv.sin_distorsion(P, K, dist);           % el contorno, a la imagen corregida
+        ap = ocv.aprox_poligono(P, 0.05 * ocv.perimetro(P));
+        if size(ap, 1) ~= 4, continue; end
+        a = ocv.area(ap);
+        if a > 10000 && a > a_max, pts = ap(1:4, :); a_max = a; end   % tamano fijo 4x2
     end
-    if a_int > 0
-        pts = best_int;
-    elseif n_gen >= 2
-        pts = g2;
-    elseif n_gen == 1
-        pts = g1;
-    else
-        return;
-    end
+    if a_max < 0, return; end
     suma = pts(:, 1) + pts(:, 2); dif = pts(:, 2) - pts(:, 1);
     [~, i0] = min(suma); [~, i2] = max(suma); [~, i1] = min(dif); [~, i3] = max(dif);
     src = pts([i0, i1, i2, i3], :);
@@ -165,11 +124,9 @@ methods (Static)
     Mh = diag([s, s, 1]) / H;
     end
 
-    function [nadir, altura] = centro_camara(R, t, lado_mm, lado_px)
-    % Nadir de la camara en px del plano rectificado y su altura sobre el tablero (mm).
+    function altura = centro_camara(R, t)
+    % Altura de la camara sobre el tablero (mm): su centro optico en coordenadas del tablero.
     C = -R' * t(:);
-    s = (lado_px - 1) / lado_mm;
-    nadir = [C(1) * s, C(2) * s];
     altura = -C(3);
     end
 

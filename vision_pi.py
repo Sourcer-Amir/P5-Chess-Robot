@@ -11,10 +11,10 @@ import threading
 import time
 from collections import Counter
 
-import config
 from estado_tablero import celda_a_casilla
 
 # el driver de la webcam del Blockset imprime avisos pegados a la linea: se busca la "S "
+CALENTAR_S = 2.0      # la ZED ajusta su exposicion los primeros segundos: esos frames se ignoran
 _LINEA = re.compile(r"S (\d) (-?[\d.]+)((?: \S){64})\s*$")
 
 
@@ -52,8 +52,8 @@ class Vision:
                     print("vision_pi:", linea.rstrip())
                 continue
             t0 = t0 or time.time()
-            if time.time() - t0 < getattr(config, "CAM_CALENTAR_S", 2.0):
-                continue                     # la ZED ajusta exposicion los primeros segundos
+            if time.time() - t0 < CALENTAR_S:
+                continue
             with self._cv:
                 self._ultimo, self._num = r, self._num + 1
                 self._cv.notify_all()

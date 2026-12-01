@@ -3,7 +3,7 @@ Ventana "Tablero 3D": el estado del juego en 3D con perspectiva y piezas de ajed
 (estilo Staunton), dibujadas solo con OpenCV + NumPy.
 
 Que muestra
-- Antes de iniciar: lo que va votando cada casilla ('?' gris = ocupada pero aun sin identificar).
+- Antes de iniciar: lo que va votando cada casilla.
 - Con la partida iniciada: el tablero del motor de ajedrez, flecha y casillas de la ultima jugada,
   rey en jaque en rojo, piezas capturadas por cada bando, turno y ultimo mensaje.
 - El tablero imita al real: casillas blancas y negras, marco verde y grosor.
@@ -36,7 +36,7 @@ SEG = 18                            # segmentos alrededor de cada pieza
 # Colores BGR
 C_CLARA, C_OSCURA = (236, 240, 242), (52, 52, 58)
 C_MARCO, C_CANTO = (64, 135, 42), (40, 85, 28)
-C_PIEZA = {True: (200, 226, 244), False: (78, 70, 66), None: (150, 150, 150)}   # blancas, negras, '?'
+C_PIEZA = {True: (200, 226, 244), False: (78, 70, 66)}   # blancas, negras
 C_ULTIMA, C_JAQUE, C_FLECHA = (40, 200, 240), (50, 50, 230), (0, 170, 255)
 FONDO_ARRIBA, FONDO_ABAJO = (58, 48, 40), (24, 22, 20)
 LUZ = np.array([-0.45, -0.35, 0.82])
@@ -66,7 +66,6 @@ PERFILES = {
     "k": _base(0.33) + [(0.14, 0.26), (0.10, 0.62), (0.18, 0.64), (0.18, 0.66), (0.12, 0.69),
                         (0.19, 0.86), (0.12, 0.92), (0, 0.94)],
     "n": _base(0.31) + [(0.20, 0.20), (0, 0.20)],
-    "?": [(0, 0), (0.26, 0), (0.26, 0.40), (0, 0.40)],
 }
 # Cabeza del caballo: perfil lateral (adelante, altura); se extruye a lo ancho
 CABEZA_N = [(-0.17, 0.20), (0.14, 0.20), (0.10, 0.34), (0.20, 0.46), (0.25, 0.56), (0.21, 0.62),
@@ -166,7 +165,7 @@ class Vista3D:
     def _malla_pieza(self, sq, s):
         """(quads, poligonos sueltos, centro) de la pieza con simbolo s en la casilla sq."""
         cx, cy = chess.square_file(sq) + 0.5, chess.square_rank(sq) + 0.5
-        t = s.lower() if s != "?" else "?"
+        t = s.lower()
         quads = [self._revolucion(cx, cy, PERFILES[t])]
         sueltos = []
         if t == "r":                                            # almenas
@@ -295,7 +294,7 @@ class Vista3D:
         b = juego.board
         if b is not None:
             return b, {sq: p.symbol() for sq, p in b.piece_map().items()}
-        return None, {sq: (s or "?") for sq, s in juego.votos.ocupadas().items()}
+        return None, juego.votos.ocupadas()
 
     def render(self, juego, mensaje=""):
         self._camara()
@@ -320,16 +319,9 @@ class Vista3D:
             orden.append((float(np.linalg.norm(c - self._cam)), sq, s))
         orden.sort(key=lambda t: -t[0])
         for _, sq, s in orden:
-            color = C_PIEZA[None] if s == "?" else C_PIEZA[s.isupper()]
+            color = C_PIEZA[s.isupper()]
             for _, uv, col in self._caras_pieza(sq, s, color):
                 cv2.fillPoly(img, [uv], col, cv2.LINE_AA)
-        for _, sq, s in orden:                                  # '?' sobre las no identificadas
-            if s == "?":
-                uv, _ = self._proy([[chess.square_file(sq) + 0.5, chess.square_rank(sq) + 0.5, 0.7]])
-                cv2.putText(img, "?", (int(uv[0][0]) - 9 * SS, int(uv[0][1]) + 9 * SS), cv2.FONT_HERSHEY_SIMPLEX,
-                            0.9 * SS, (0, 0, 0), 4 * SS, cv2.LINE_AA)
-                cv2.putText(img, "?", (int(uv[0][0]) - 9 * SS, int(uv[0][1]) + 9 * SS), cv2.FONT_HERSHEY_SIMPLEX,
-                            0.9 * SS, (120, 220, 255), 2 * SS, cv2.LINE_AA)
 
         img = cv2.resize(img, (self.tam, self.tam), interpolation=cv2.INTER_AREA)
         self._textos(img, b, mensaje)
@@ -339,7 +331,7 @@ class Vista3D:
         fuente = cv2.FONT_HERSHEY_SIMPLEX
         cv2.rectangle(img, (0, 0), (self.tam, 34), (18, 18, 18), -1)
         if b is None:
-            linea, color = "Sin iniciar: piezas votadas ('?' = sin identificar). Presiona i", (200, 200, 200)
+            linea, color = "Sin iniciar: piezas votadas. Presiona i", (200, 200, 200)
         elif b.is_game_over():
             linea, color = "Partida terminada: " + b.result(), (120, 220, 255)
         else:
